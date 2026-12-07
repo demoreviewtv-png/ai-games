@@ -1,0 +1,1003 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>3D Multiplayer Hangout</title>
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    body {
+      margin: 0; overflow: hidden; background: #0d0d1a;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: #fff; touch-action: none;
+    }
+
+    /* Start & Mode Menu Overlay */
+    #menu-screen {
+      position: fixed; inset: 0; z-index: 100;
+      background: radial-gradient(circle at top, #1b1e3f 0%, #0b0c18 100%);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      padding: 20px; text-align: center;
+    }
+    .card {
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 20px; padding: 24px 20px; max-width: 400px; width: 100%;
+      backdrop-filter: blur(10px);
+    }
+    h1 { margin: 0 0 6px; font-size: 26px; color: #00ffcc; }
+    p.sub { margin: 0 0 16px; font-size: 14px; color: #b8c0ff; }
+
+    .name-row { display: flex; gap: 8px; margin-bottom: 14px; }
+    #player-name {
+      flex: 1; padding: 11px 14px; border-radius: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      background: rgba(0, 0, 0, 0.35); color: #fff; font-size: 15px;
+      user-select: text; -webkit-user-select: text; outline: none;
+    }
+    #player-color {
+      width: 46px; height: 44px; border: none; border-radius: 12px;
+      background: transparent; cursor: pointer; padding: 0;
+    }
+
+    .mode-list { display: flex; flex-direction: column; gap: 12px; }
+    .mode-btn {
+      width: 100%; padding: 15px; border-radius: 14px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(255, 255, 255, 0.08); color: #00ffcc;
+      font-size: 18px; font-weight: 700; text-align: center;
+      cursor: pointer; transition: transform 0.12s, background 0.15s;
+    }
+    .mode-btn:hover, .mode-btn:active {
+      background: rgba(0, 255, 204, 0.18);
+      border-color: #00ffcc;
+      transform: scale(0.99);
+    }
+
+    /* Top HUD */
+    #hud {
+      position: fixed; top: 12px; left: 12px; right: 12px; z-index: 20;
+      display: none; justify-content: space-between; align-items: center; gap: 8px;
+      pointer-events: none;
+    }
+    .hud-group { display: flex; gap: 8px; align-items: center; pointer-events: auto; }
+    .pill-btn {
+      background: rgba(20, 24, 48, 0.85); color: #00ffcc;
+      border: 1px solid rgba(0, 255, 204, 0.6); border-radius: 999px;
+      padding: 7px 13px; font-size: 12.5px; font-weight: 700; cursor: pointer;
+    }
+    .pill-btn.active { background: #00ffcc; color: #090a14; }
+    .pill-btn.danger { border-color: #ff4757; color: #ff6b81; }
+    #peer-count {
+      background: rgba(0, 0, 0, 0.6); padding: 7px 12px; border-radius: 999px;
+      font-size: 12.5px; border: 1px solid rgba(255, 255, 255, 0.15);
+    }
+
+    /* P2P Text Chat Box */
+    #chat-box {
+      position: fixed; bottom: 16px; right: 16px; z-index: 25;
+      width: 280px; max-width: calc(100vw - 32px);
+      background: rgba(13, 15, 32, 0.82);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 16px; padding: 10px;
+      display: none; flex-direction: column; gap: 8px;
+      backdrop-filter: blur(8px);
+    }
+    #chat-messages {
+      height: 125px; overflow-y: auto; display: flex; flex-direction: column;
+      gap: 4px; font-size: 12.5px; text-align: left; padding-right: 4px;
+      user-select: text; -webkit-user-select: text;
+    }
+    .chat-line { line-height: 1.3; word-break: break-word; }
+    .chat-sys { color: #8c96c9; font-style: italic; }
+    #chat-form { display: flex; gap: 6px; }
+    #chat-input {
+      flex: 1; padding: 8px 10px; border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      background: rgba(0, 0, 0, 0.45); color: #fff; font-size: 13px;
+      user-select: text; -webkit-user-select: text; outline: none;
+    }
+    #chat-send {
+      padding: 8px 12px; border-radius: 10px; border: none;
+      background: #00ffcc; color: #090a14; font-weight: 800; cursor: pointer;
+    }
+
+    /* Mobile Onscreen Arrow Pad */
+    #mobile-arrows {
+      position: fixed; bottom: 16px; left: 16px; z-index: 20;
+      display: none; grid-template-columns: repeat(3, 44px); grid-template-rows: repeat(3, 44px);
+      gap: 5px;
+    }
+    .arrow-key {
+      background: rgba(255, 255, 255, 0.14); border: 1px solid rgba(255, 255, 255, 0.25);
+      border-radius: 11px; color: #fff; font-size: 16px; font-weight: bold;
+      display: flex; align-items: center; justify-content: center;
+      backdrop-filter: blur(4px); cursor: pointer;
+    }
+    .arrow-key:active { background: rgba(0, 255, 204, 0.45); border-color: #00ffcc; }
+  </style>
+</head>
+<body>
+
+  <!-- Start / Mode Selection Menu -->
+  <div id="menu-screen">
+    <div class="card">
+      <h1>3D Hangout</h1>
+      <p class="sub">Pick your name, avatar color, and mode</p>
+
+      <div class="name-row">
+        <input id="player-name" type="text" maxlength="16" placeholder="Your nickname..." />
+        <input id="player-color" type="color" value="#00ffcc" title="Avatar Color" />
+      </div>
+
+      <div class="mode-list">
+        <button class="mode-btn" id="btn-mobile-touch">Mobile Mode</button>
+        <button class="mode-btn" id="btn-pc">PC Mode</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Top HUD -->
+  <div id="hud">
+    <div class="hud-group">
+      <span id="peer-count">Online: 1</span>
+      <button class="pill-btn" id="mic-btn">Mic Off</button>
+      <button class="pill-btn" id="jump-btn">Jump / Wave</button>
+    </div>
+    <div class="hud-group">
+      <button class="pill-btn" id="switch-mode-btn">Controls</button>
+    </div>
+  </div>
+
+  <!-- Mobile Onscreen Arrow Pad -->
+  <div id="mobile-arrows">
+    <div></div>
+    <div class="arrow-key" data-dir="forward">▲</div>
+    <div></div>
+    <div class="arrow-key" data-dir="left">◀</div>
+    <div></div>
+    <div class="arrow-key" data-dir="right">▶</div>
+    <div></div>
+    <div class="arrow-key" data-dir="back">▼</div>
+    <div></div>
+  </div>
+
+  <!-- WebRTC P2P Text Chat -->
+  <div id="chat-box">
+    <div id="chat-messages">
+      <div class="chat-line chat-sys">P2P Chat ready. Messages go directly peer-to-peer!</div>
+    </div>
+    <form id="chat-form">
+      <input id="chat-input" type="text" maxlength="180" placeholder="Say something (P2P)..." autocomplete="off" />
+      <button id="chat-send" type="submit">Send</button>
+    </form>
+  </div>
+
+  <!-- Hidden container for remote WebRTC audio elements -->
+  <div id="remote-audios" style="display:none;"></div>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js"
+      }
+    }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
+    import {
+      getDatabase, ref, set, update, push, onValue, onChildAdded, onChildRemoved, remove, onDisconnect
+    } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-database.js";
+
+    // ------------------------------------------------------------------
+    // 1. Firebase Realtime Database Setup
+    // ------------------------------------------------------------------
+    const firebaseConfig = {
+      apiKey: "AIzaSyCZwwg8vlYo3LV_k4I9BydIcbKkU_xO9a8",
+      authDomain: "file-share-a5d42.firebaseapp.com",
+      databaseURL: "https://file-share-a5d42-default-rtdb.europe-west1.firebasedatabase.app",
+      projectId: "file-share-a5d42",
+      storageBucket: "file-share-a5d42.firebasestorage.app",
+      messagingSenderId: "777628771847",
+      appId: "1:777628771847:web:c1ccae7bd570803473aca2",
+      measurementId: "G-2FL0TSRMRR"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+
+    const myId = 'player_' + Math.random().toString(36).slice(2, 10);
+    let myName = 'Guest_' + myId.slice(-4);
+    let myColor = '#00ffcc';
+
+    const playersRef = ref(db, 'hangout/players');
+    const myPlayerRef = ref(db, `hangout/players/${myId}`);
+    const worldRef = ref(db, 'hangout/world');
+    const mySignalsRef = ref(db, `hangout/signals/${myId}`);
+
+    // Randomize default color on load
+    const starterColors = ['#00ffcc', '#ff4757', '#1e90ff', '#2ed573', '#ffa502', '#a55eea'];
+    myColor = starterColors[Math.floor(Math.random() * starterColors.length)];
+    document.getElementById('player-color').value = myColor;
+
+    // ------------------------------------------------------------------
+    // 2. Three.js Scene, Camera & Player Rig
+    // ------------------------------------------------------------------
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0f1024);
+    scene.fog = new THREE.FogExp2(0x0f1024, 0.032);
+
+    const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 60);
+    camera.rotation.reorder('YXZ');
+
+    const cameraRig = new THREE.Group();
+    const spawnAngle = Math.random() * Math.PI * 2;
+    cameraRig.position.set(Math.cos(spawnAngle) * 4.5, 1.6, Math.sin(spawnAngle) * 4.5);
+    cameraRig.add(camera);
+    scene.add(cameraRig);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    document.body.appendChild(renderer.domElement);
+
+    // ------------------------------------------------------------------
+    // 3. Hangout Environment & Interactive Props
+    // ------------------------------------------------------------------
+    scene.add(new THREE.HemisphereLight(0xb0c4ff, 0x22223b, 1.15));
+
+    const centerLight = new THREE.PointLight(0x00ffcc, 2.5, 22);
+    centerLight.position.set(0, 3.5, 0);
+    scene.add(centerLight);
+
+    const floor = new THREE.Mesh(
+      new THREE.CircleGeometry(18, 48),
+      new THREE.MeshStandardMaterial({ color: 0x181930, roughness: 0.85 })
+    );
+    floor.rotation.x = -Math.PI / 2;
+    scene.add(floor);
+
+    const grid = new THREE.GridHelper(32, 32, 0x3a3d6e, 0x1f213d);
+    grid.position.y = 0.01;
+    scene.add(grid);
+
+    // Central Vibe Table & Shared Color Crystal
+    const table = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.1, 1.3, 0.5, 24),
+      new THREE.MeshStandardMaterial({ color: 0x2b2d42 })
+    );
+    table.position.set(0, 0.25, 0);
+    scene.add(table);
+
+    const neonCore = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.48, 0),
+      new THREE.MeshStandardMaterial({ color: 0x00ffcc, emissive: 0x00aa88, emissiveIntensity: 0.85 })
+    );
+    neonCore.position.set(0, 1.25, 0);
+    scene.add(neonCore);
+
+    // Shared Interactive Beach Ball (Walk into it to kick!)
+    const beachBall = new THREE.Mesh(
+      new THREE.SphereGeometry(0.45, 24, 24),
+      new THREE.MeshStandardMaterial({ color: 0xffa502, roughness: 0.3, metalness: 0.1 })
+    );
+    beachBall.position.set(2.2, 0.45, 2.2);
+    scene.add(beachBall);
+    let ballVel = new THREE.Vector3(0, 0, 0);
+
+    // 4 Lounge Benches
+    const benchMat = new THREE.MeshStandardMaterial({ color: 0x4a4e69 });
+    [
+      { x: 0, z: -2.7, rot: 0 },
+      { x: 0, z:  2.7, rot: 0 },
+      { x: -2.7, z: 0, rot: Math.PI / 2 },
+      { x:  2.7, z: 0, rot: Math.PI / 2 }
+    ].forEach(b => {
+      const bench = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.45, 0.65), benchMat);
+      bench.position.set(b.x, 0.225, b.z);
+      bench.rotation.y = b.rot;
+      scene.add(bench);
+    });
+
+    // 6 Perimeter Pillars
+    const pillarColors = [0xff4757, 0x1e90ff, 0x2ed573, 0xffa502, 0xa55eea, 0x00d2d3];
+    for (let i = 0; i < 6; i++) {
+      const angle = (i / 6) * Math.PI * 2;
+      const pillar = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.25, 0.25, 4.5, 16),
+        new THREE.MeshStandardMaterial({ color: pillarColors[i], emissive: pillarColors[i], emissiveIntensity: 0.35 })
+      );
+      pillar.position.set(Math.cos(angle) * 8.5, 2.25, Math.sin(angle) * 8.5);
+      scene.add(pillar);
+    }
+
+    // PC Center Reticle
+    const reticleGroup = new THREE.Group();
+    reticleGroup.position.set(0, 0, -1.6);
+    camera.add(reticleGroup);
+    reticleGroup.add(new THREE.Mesh(
+      new THREE.CircleGeometry(0.011, 16),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false })
+    ));
+
+    // ------------------------------------------------------------------
+    // 4. 8-Circle Radial Movement Ring Around Your Feet
+    // ------------------------------------------------------------------
+    const interactables = [];
+    const MOVE_RADIUS = 1.65;
+    const STEP_DISTANCE = 2.2;
+    const MAX_ARENA_RADIUS = 13.5;
+
+    const moveRingGroup = new THREE.Group();
+    moveRingGroup.position.set(0, -1.56, 0);
+    cameraRig.add(moveRingGroup);
+
+    const btnGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.04, 24);
+    const arrowGeo = new THREE.ConeGeometry(0.11, 0.22, 3);
+
+    function movePlayerBy(dx, dz) {
+      const nextX = cameraRig.position.x + dx;
+      const nextZ = cameraRig.position.z + dz;
+      if (Math.hypot(nextX, nextZ) <= MAX_ARENA_RADIUS) {
+        cameraRig.position.x = nextX;
+        cameraRig.position.z = nextZ;
+      }
+    }
+
+    for (let i = 0; i < 8; i++) {
+      const angle = (i / 8) * Math.PI * 2;
+      const dirX = Math.cos(angle);
+      const dirZ = Math.sin(angle);
+
+      const moveBtn = new THREE.Mesh(btnGeo, new THREE.MeshStandardMaterial({
+        color: 0x1e90ff, emissive: 0x0a3d62, emissiveIntensity: 0.65, transparent: true, opacity: 0.88
+      }));
+      moveBtn.position.set(dirX * MOVE_RADIUS, 0, dirZ * MOVE_RADIUS);
+
+      const arrow = new THREE.Mesh(arrowGeo, new THREE.MeshBasicMaterial({ color: 0xffffff }));
+      arrow.rotation.x = Math.PI / 2;
+      arrow.rotation.z = -angle - Math.PI / 2;
+      arrow.position.y = 0.03;
+      moveBtn.add(arrow);
+
+      moveBtn.userData = {
+        onActivate: () => movePlayerBy(dirX * STEP_DISTANCE, dirZ * STEP_DISTANCE)
+      };
+
+      moveRingGroup.add(moveBtn);
+      interactables.push(moveBtn);
+    }
+
+    // Shared Vibe Crystal (Syncs color across all players via Firebase!)
+    const vibeColors = [0x00ffcc, 0xff4757, 0xa55eea, 0xffa502, 0x1e90ff];
+    let vibeIndex = 0;
+
+    function applyCrystalColor(hex) {
+      neonCore.material.color.setHex(hex);
+      neonCore.material.emissive.setHex(hex);
+      centerLight.color.setHex(hex);
+    }
+
+    neonCore.userData = {
+      onActivate: () => {
+        vibeIndex = (vibeIndex + 1) % vibeColors.length;
+        const c = vibeColors[vibeIndex];
+        applyCrystalColor(c);
+        update(worldRef, { crystalColor: c });
+      }
+    };
+    interactables.push(neonCore);
+
+    // ------------------------------------------------------------------
+    // 5. Remote Player Avatars & Name Badges
+    // ------------------------------------------------------------------
+    const remoteAvatars = {}; // peerId -> { group, body, head, targetPos, targetRotY, jumpAnim }
+
+    function makeNameSprite(text, colorHex) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 64;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = 'rgba(10, 12, 26, 0.72)';
+      ctx.beginPath();
+      ctx.roundRect(16, 12, 224, 40, 20);
+      ctx.fill();
+      ctx.font = 'bold 24px sans-serif';
+      ctx.fillStyle = colorHex || '#ffffff';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, 128, 33);
+
+      const tex = new THREE.CanvasTexture(canvas);
+      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true }));
+      sprite.scale.set(1.6, 0.4, 1);
+      sprite.position.y = 1.95;
+      return sprite;
+    }
+
+    function createRemoteAvatar(id, data) {
+      const group = new THREE.Group();
+      const color = data.color || '#00ffcc';
+
+      // Capsule body
+      const body = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.28, 0.32, 0.95, 16),
+        new THREE.MeshStandardMaterial({ color, roughness: 0.4 })
+      );
+      body.position.y = 0.55;
+      group.add(body);
+
+      // Head + Visor so you can see where friends are looking
+      const head = new THREE.Mesh(
+        new THREE.SphereGeometry(0.26, 16, 16),
+        new THREE.MeshStandardMaterial({ color, roughness: 0.35 })
+      );
+      head.position.y = 1.32;
+
+      const visor = new THREE.Mesh(
+        new THREE.BoxGeometry(0.32, 0.1, 0.14),
+        new THREE.MeshStandardMaterial({ color: 0x111111, emissive: 0xffffff, emissiveIntensity: 0.4 })
+      );
+      visor.position.set(0, 0.02, -0.22);
+      head.add(visor);
+      group.add(head);
+
+      const badge = makeNameSprite(data.name || 'Friend', color);
+      group.add(badge);
+
+      group.position.set(data.x || 0, 0, data.z || 0);
+      scene.add(group);
+
+      remoteAvatars[id] = {
+        group, body, head, badge, color,
+        name: data.name || 'Friend',
+        targetPos: new THREE.Vector3(data.x || 0, 0, data.z || 0),
+        targetRotY: data.ry || 0,
+        lastJump: data.jumpTs || 0,
+        jumpVel: 0
+      };
+    }
+
+    function spawnPulseRing(x, z, color) {
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(0.2, 0.35, 32),
+        new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: 0.9 })
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(x, 0.04, z);
+      scene.add(ring);
+
+      let age = 0;
+      const interval = setInterval(() => {
+        age += 0.03;
+        ring.scale.setScalar(1 + age * 5);
+        ring.material.opacity = Math.max(0, 0.9 - age * 1.4);
+        if (age >= 0.65) {
+          clearInterval(interval);
+          scene.remove(ring);
+        }
+      }, 20);
+    }
+
+    // ------------------------------------------------------------------
+    // 6. WebRTC P2P Mesh (Voice Chat + RTCDataChannel Text Chat)
+    // ------------------------------------------------------------------
+    const rtcConfig = {
+      iceServers: [
+        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: 'stun:stun1.l.google.com:19302' }
+      ]
+    };
+
+    const peers = {}; // peerId -> { pc, dc, audioEl }
+    let localStream = null;
+    let micEnabled = false;
+
+    const chatMessages = document.getElementById('chat-messages');
+    function appendChat(sender, text, color = '#00ffcc', isSys = false) {
+      const div = document.createElement('div');
+      div.className = 'chat-line' + (isSys ? ' chat-sys' : '');
+      if (isSys) {
+        div.textContent = text;
+      } else {
+        const strong = document.createElement('strong');
+        strong.style.color = color;
+        strong.textContent = sender + ': ';
+        div.appendChild(strong);
+        div.appendChild(document.createTextNode(text));
+      }
+      chatMessages.appendChild(div);
+      chatMessages.scrollTop = chatMessages.scrollHeight;
+    }
+
+    function sendSignal(targetPeerId, payload) {
+      push(ref(db, `hangout/signals/${targetPeerId}`), {
+        from: myId,
+        ...payload
+      });
+    }
+
+    function setupDataChannel(peerId, dc) {
+      peers[peerId].dc = dc;
+      dc.onopen = () => {
+        const peerName = remoteAvatars[peerId]?.name || peerId.slice(-4);
+        appendChat('', `P2P connected with ${peerName}`, '#8c96c9', true);
+      };
+      dc.onmessage = (e) => {
+        try {
+          const msg = JSON.parse(e.data);
+          if (msg.type === 'chat') {
+            appendChat(msg.name || 'Friend', msg.text, msg.color || '#00ffcc');
+          }
+        } catch (_) {}
+      };
+    }
+
+    async function getOrCreatePeer(peerId, isInitiator) {
+      if (peers[peerId]) return peers[peerId];
+
+      const pc = new RTCPeerConnection(rtcConfig);
+      const audioEl = document.createElement('audio');
+      audioEl.autoplay = true;
+      audioEl.playsInline = true;
+      document.getElementById('remote-audios').appendChild(audioEl);
+
+      peers[peerId] = { pc, dc: null, audioEl };
+
+      // Attach local microphone track if active
+      if (localStream) {
+        localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
+      }
+
+      pc.ontrack = (event) => {
+        audioEl.srcObject = event.streams[0];
+      };
+
+      pc.onicecandidate = (event) => {
+        if (event.candidate) {
+          sendSignal(peerId, { type: 'ice', candidate: event.candidate.toJSON() });
+        }
+      };
+
+      pc.ondatachannel = (event) => {
+        setupDataChannel(peerId, event.channel);
+      };
+
+      if (isInitiator) {
+        const dc = pc.createDataChannel('hangout-chat');
+        setupDataChannel(peerId, dc);
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        sendSignal(peerId, { type: 'offer', sdp: pc.localDescription.toJSON() });
+      }
+
+      return peers[peerId];
+    }
+
+    function closePeer(peerId) {
+      const p = peers[peerId];
+      if (!p) return;
+      try { p.dc?.close(); } catch (_) {}
+      try { p.pc?.close(); } catch (_) {}
+      p.audioEl?.remove();
+      delete peers[peerId];
+    }
+
+    // Listen for incoming WebRTC signals in Firebase
+    onChildAdded(mySignalsRef, async (snap) => {
+      const data = snap.val();
+      remove(snap.ref); // Clean up processed signal immediately
+      if (!data || !data.from || data.from === myId) return;
+
+      const peerId = data.from;
+      try {
+        if (data.type === 'offer') {
+          const peer = await getOrCreatePeer(peerId, false);
+          await peer.pc.setRemoteDescription(new RTCSessionDescription(data.sdp));
+          const answer = await peer.pc.createAnswer();
+          await peer.pc.setLocalDescription(answer);
+          sendSignal(peerId, { type: 'answer', sdp: peer.pc.localDescription.toJSON() });
+        } else if (data.type === 'answer') {
+          const peer = peers[peerId];
+          if (peer) {
+            await peer.pc.setRemoteDescription(new RTCSessionDescription(data.sdp));
+          }
+        } else if (data.type === 'ice' && data.candidate) {
+          const peer = await getOrCreatePeer(peerId, false);
+          await peer.pc.addIceCandidate(new RTCIceCandidate(data.candidate));
+        }
+      } catch (err) {
+        console.warn('WebRTC signaling error:', err);
+      }
+    });
+
+    // Toggle Microphone & Renegotiate P2P Audio
+    const micBtn = document.getElementById('mic-btn');
+    micBtn.addEventListener('click', async () => {
+      if (!micEnabled) {
+        try {
+          localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+          micEnabled = true;
+          micBtn.textContent = 'Mic On';
+          micBtn.classList.add('active');
+          appendChat('', 'Microphone live (WebRTC P2P)', '#00ffcc', true);
+
+          // Add audio track to all existing peers and renegotiate
+          for (const [peerId, peer] of Object.entries(peers)) {
+            localStream.getTracks().forEach(track => peer.pc.addTrack(track, localStream));
+            const offer = await peer.pc.createOffer();
+            await peer.pc.setLocalDescription(offer);
+            sendSignal(peerId, { type: 'offer', sdp: peer.pc.localDescription.toJSON() });
+          }
+        } catch (err) {
+          appendChat('', 'Mic permission blocked by browser.', '#ff6b81', true);
+        }
+      } else {
+        micEnabled = false;
+        micBtn.textContent = 'Mic Off';
+        micBtn.classList.remove('active');
+        if (localStream) {
+          localStream.getTracks().forEach(t => t.stop());
+          localStream = null;
+        }
+      }
+    });
+
+    // Send P2P Text Chat over RTCDataChannels
+    const chatForm = document.getElementById('chat-form');
+    const chatInput = document.getElementById('chat-input');
+    chatForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const text = chatInput.value.trim();
+      if (!text) return;
+      chatInput.value = '';
+
+      appendChat(myName + ' (You)', text, myColor);
+      const packet = JSON.stringify({ type: 'chat', name: myName, color: myColor, text });
+
+      Object.values(peers).forEach(({ dc }) => {
+        if (dc && dc.readyState === 'open') {
+          dc.send(packet);
+        }
+      });
+    });
+
+    // ------------------------------------------------------------------
+    // 7. Firebase Multiplayer Sync (Players & Shared World)
+    // ------------------------------------------------------------------
+    let joinedNetwork = false;
+
+    function joinHangoutNetwork() {
+      if (joinedNetwork) return;
+      joinedNetwork = true;
+
+      const rawName = document.getElementById('player-name').value.trim();
+      if (rawName) myName = rawName;
+      myColor = document.getElementById('player-color').value || myColor;
+
+      // Register presence & auto-cleanup when tab closes
+      set(myPlayerRef, {
+        name: myName,
+        color: myColor,
+        x: cameraRig.position.x,
+        z: cameraRig.position.z,
+        ry: camera.rotation.y,
+        jumpTs: 0
+      });
+      onDisconnect(myPlayerRef).remove();
+      onDisconnect(mySignalsRef).remove();
+
+      // Listen to all players in the hangout
+      onValue(playersRef, (snapshot) => {
+        const allPlayers = snapshot.val() || {};
+        const ids = Object.keys(allPlayers);
+        document.getElementById('peer-count').textContent = `Online: ${ids.length}`;
+
+        // Update or spawn remote players
+        ids.forEach((id) => {
+          if (id === myId) return;
+          const pData = allPlayers[id];
+
+          if (!remoteAvatars[id]) {
+            createRemoteAvatar(id, pData);
+            // Deterministic initiator rule avoids WebRTC offer glare
+            if (myId > id) {
+              getOrCreatePeer(id, true);
+            }
+          }
+
+          const av = remoteAvatars[id];
+          av.targetPos.set(pData.x || 0, 0, pData.z || 0);
+          av.targetRotY = pData.ry || 0;
+
+          if (pData.jumpTs && pData.jumpTs !== av.lastJump) {
+            av.lastJump = pData.jumpTs;
+            av.jumpVel = 5.5;
+            spawnPulseRing(av.targetPos.x, av.targetPos.z, av.color);
+          }
+        });
+
+        // Remove players who left
+        Object.keys(remoteAvatars).forEach((id) => {
+          if (!allPlayers[id]) {
+            scene.remove(remoteAvatars[id].group);
+            delete remoteAvatars[id];
+            closePeer(id);
+          }
+        });
+      });
+
+      // Listen to shared world state (crystal color & beach ball position)
+      onValue(worldRef, (snap) => {
+        const w = snap.val();
+        if (!w) return;
+        if (w.crystalColor) applyCrystalColor(w.crystalColor);
+        if (w.ball && (!w.ball.by || w.ball.by !== myId)) {
+          beachBall.position.set(w.ball.x, 0.45, w.ball.z);
+          ballVel.set(w.ball.vx || 0, 0, w.ball.vz || 0);
+        }
+      });
+    }
+
+    // Jump / Wave Emote Button
+    let myJumpVel = 0;
+    function triggerJumpWave() {
+      if (cameraRig.position.y <= 1.62) {
+        myJumpVel = 5.2;
+        spawnPulseRing(cameraRig.position.x, cameraRig.position.z, myColor);
+        if (joinedNetwork) {
+          update(myPlayerRef, { jumpTs: Date.now() });
+        }
+      }
+    }
+    document.getElementById('jump-btn').addEventListener('click', triggerJumpWave);
+
+    // ------------------------------------------------------------------
+    // 8. Control Mode Selection ("Mobile Mode" & "PC Mode")
+    // ------------------------------------------------------------------
+    let activeMode = null; // 'touch' | 'pc'
+
+    const menuScreen = document.getElementById('menu-screen');
+    const hud = document.getElementById('hud');
+    const chatBox = document.getElementById('chat-box');
+    const mobileArrows = document.getElementById('mobile-arrows');
+
+    function enterMode(mode) {
+      activeMode = mode;
+      menuScreen.style.display = 'none';
+      hud.style.display = 'flex';
+      chatBox.style.display = 'flex';
+      mobileArrows.style.display = 'none';
+      reticleGroup.visible = false;
+
+      joinHangoutNetwork();
+
+      if (document.pointerLockElement) document.exitPointerLock();
+
+      if (mode === 'touch') {
+        mobileArrows.style.display = 'grid';
+      } else if (mode === 'pc') {
+        reticleGroup.visible = true;
+        renderer.domElement.requestPointerLock?.();
+      }
+    }
+
+    document.getElementById('btn-mobile-touch').addEventListener('click', () => enterMode('touch'));
+    document.getElementById('btn-pc').addEventListener('click', () => enterMode('pc'));
+
+    document.getElementById('switch-mode-btn').addEventListener('click', () => {
+      if (document.pointerLockElement) document.exitPointerLock();
+      activeMode = null;
+      hud.style.display = 'none';
+      chatBox.style.display = 'none';
+      mobileArrows.style.display = 'none';
+      menuScreen.style.display = 'flex';
+    });
+
+    // ------------------------------------------------------------------
+    // 9. Touch Drag Look + Tap on 3D Circles & PC Mouse Look
+    // ------------------------------------------------------------------
+    const tapRaycaster = new THREE.Raycaster();
+    const pointerNDC = new THREE.Vector2();
+    let pointerDownPos = { x: 0, y: 0 };
+    let totalDragDist = 0;
+    let isDraggingTouch = false;
+
+    renderer.domElement.addEventListener('pointerdown', (e) => {
+      if (!activeMode) return;
+
+      if (activeMode === 'pc') {
+        if (document.pointerLockElement !== renderer.domElement) {
+          renderer.domElement.requestPointerLock?.();
+        } else {
+          tapRaycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+          const hits = tapRaycaster.intersectObjects(interactables, false);
+          if (hits.length > 0 && hits[0].object.userData.onActivate) {
+            hits[0].object.userData.onActivate();
+          }
+        }
+        return;
+      }
+
+      pointerDownPos = { x: e.clientX, y: e.clientY };
+      totalDragDist = 0;
+      if (activeMode === 'touch') isDraggingTouch = true;
+    });
+
+    renderer.domElement.addEventListener('pointermove', (e) => {
+      if (activeMode === 'touch' && isDraggingTouch) {
+        const dx = e.clientX - pointerDownPos.x;
+        const dy = e.clientY - pointerDownPos.y;
+        totalDragDist += Math.hypot(dx, dy);
+        pointerDownPos = { x: e.clientX, y: e.clientY };
+
+        camera.rotation.y -= dx * 0.0055;
+        camera.rotation.x = Math.max(-1.45, Math.min(1.45, camera.rotation.x - dy * 0.0055));
+      } else if (activeMode === 'pc' && document.pointerLockElement === renderer.domElement) {
+        camera.rotation.y -= e.movementX * 0.0022;
+        camera.rotation.x = Math.max(-1.45, Math.min(1.45, camera.rotation.x - e.movementY * 0.0022));
+      }
+    });
+
+    renderer.domElement.addEventListener('pointerup', (e) => {
+      isDraggingTouch = false;
+      if (activeMode === 'touch' && totalDragDist < 12) {
+        const rect = renderer.domElement.getBoundingClientRect();
+        pointerNDC.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+        pointerNDC.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+
+        tapRaycaster.setFromCamera(pointerNDC, camera);
+        const hits = tapRaycaster.intersectObjects(interactables, false);
+        if (hits.length > 0 && hits[0].object.userData.onActivate) {
+          hits[0].object.userData.onActivate();
+        }
+      }
+    });
+
+    document.querySelectorAll('.arrow-key').forEach((btn) => {
+      btn.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        const dir = btn.dataset.dir;
+        const forward = new THREE.Vector3();
+        camera.getWorldDirection(forward);
+        forward.y = 0;
+        forward.normalize();
+        const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
+
+        if (dir === 'forward') movePlayerBy(forward.x * STEP_DISTANCE, forward.z * STEP_DISTANCE);
+        if (dir === 'back')    movePlayerBy(-forward.x * STEP_DISTANCE, -forward.z * STEP_DISTANCE);
+        if (dir === 'left')    movePlayerBy(-right.x * STEP_DISTANCE, -right.z * STEP_DISTANCE);
+        if (dir === 'right')   movePlayerBy(right.x * STEP_DISTANCE, right.z * STEP_DISTANCE);
+      });
+    });
+
+    // ------------------------------------------------------------------
+    // 10. PC Movement, Physics & Network Sync Loop
+    // ------------------------------------------------------------------
+    const keysPressed = {};
+    window.addEventListener('keydown', (e) => {
+      if (document.activeElement === chatInput) return;
+      keysPressed[e.code] = true;
+      if (e.code === 'Space' && activeMode === 'pc') triggerJumpWave();
+    });
+    window.addEventListener('keyup', (e) => { keysPressed[e.code] = false; });
+
+    function updatePCMovement(delta) {
+      if (activeMode !== 'pc') return;
+      const speed = 5.0 * delta;
+      const forward = new THREE.Vector3();
+      camera.getWorldDirection(forward);
+      forward.y = 0;
+      forward.normalize();
+      const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
+
+      let moveX = 0, moveZ = 0;
+      if (keysPressed['KeyW'] || keysPressed['ArrowUp'])    { moveX += forward.x; moveZ += forward.z; }
+      if (keysPressed['KeyS'] || keysPressed['ArrowDown'])  { moveX -= forward.x; moveZ -= forward.z; }
+      if (keysPressed['KeyD'] || keysPressed['ArrowRight']) { moveX += right.x;   moveZ += right.z; }
+      if (keysPressed['KeyA'] || keysPressed['ArrowLeft'])  { moveX -= right.x;   moveZ -= right.z; }
+
+      if (moveX !== 0 || moveZ !== 0) {
+        const len = Math.hypot(moveX, moveZ);
+        movePlayerBy((moveX / len) * speed, (moveZ / len) * speed);
+      }
+    }
+
+    const clock = new THREE.Clock();
+    let lastNetSync = 0;
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const delta = Math.min(clock.getDelta(), 0.1);
+      const now = performance.now();
+
+      if (activeMode === 'pc') updatePCMovement(delta);
+
+      // Local player jump physics
+      if (myJumpVel !== 0 || cameraRig.position.y > 1.6) {
+        cameraRig.position.y += myJumpVel * delta;
+        myJumpVel -= 15 * delta;
+        if (cameraRig.position.y <= 1.6) {
+          cameraRig.position.y = 1.6;
+          myJumpVel = 0;
+        }
+      }
+
+      // Beach ball kick & roll physics
+      const distToBall = Math.hypot(
+        cameraRig.position.x - beachBall.position.x,
+        cameraRig.position.z - beachBall.position.z
+      );
+      if (distToBall < 1.05) {
+        const pushX = beachBall.position.x - cameraRig.position.x;
+        const pushZ = beachBall.position.z - cameraRig.position.z;
+        const len = Math.max(0.01, Math.hypot(pushX, pushZ));
+        ballVel.set((pushX / len) * 6.5, 0, (pushZ / len) * 6.5);
+        if (joinedNetwork) {
+          update(worldRef, {
+            ball: { x: beachBall.position.x, z: beachBall.position.z, vx: ballVel.x, vz: ballVel.z, by: myId }
+          });
+        }
+      }
+      if (ballVel.lengthSq() > 0.001) {
+        beachBall.position.x += ballVel.x * delta;
+        beachBall.position.z += ballVel.z * delta;
+        beachBall.rotation.x += ballVel.z * delta * 2;
+        beachBall.rotation.z -= ballVel.x * delta * 2;
+        ballVel.multiplyScalar(Math.pow(0.25, delta));
+
+        // Bounce off arena edge
+        const r = Math.hypot(beachBall.position.x, beachBall.position.z);
+        if (r > MAX_ARENA_RADIUS) {
+          beachBall.position.x *= MAX_ARENA_RADIUS / r;
+          beachBall.position.z *= MAX_ARENA_RADIUS / r;
+          ballVel.negate();
+        }
+      }
+
+      // Smoothly interpolate remote players
+      Object.values(remoteAvatars).forEach((av) => {
+        av.group.position.x += (av.targetPos.x - av.group.position.x) * Math.min(1, delta * 10);
+        av.group.position.z += (av.targetPos.z - av.group.position.z) * Math.min(1, delta * 10);
+        av.head.rotation.y = av.targetRotY;
+
+        if (av.jumpVel !== 0 || av.group.position.y > 0) {
+          av.group.position.y += av.jumpVel * delta;
+          av.jumpVel -= 15 * delta;
+          if (av.group.position.y <= 0) {
+            av.group.position.y = 0;
+            av.jumpVel = 0;
+          }
+        }
+      });
+
+      // Spin center crystal
+      neonCore.rotation.y += delta * 0.8;
+      neonCore.rotation.x += delta * 0.4;
+      neonCore.position.y = 1.25 + Math.sin(clock.elapsedTime * 2) * 0.12;
+
+      // Sync position & rotation to Firebase ~12 times/sec
+      if (joinedNetwork && now - lastNetSync > 80) {
+        lastNetSync = now;
+        update(myPlayerRef, {
+          x: Number(cameraRig.position.x.toFixed(2)),
+          z: Number(cameraRig.position.z.toFixed(2)),
+          ry: Number(camera.rotation.y.toFixed(2))
+        });
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    animate();
+  </script>
+</body>
+</html>
