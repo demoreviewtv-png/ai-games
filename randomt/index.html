@@ -1,0 +1,2199 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>PeerDraw — P2P Realtime Collaborative Studio</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            studio: {
+              950: '#09090b',
+              900: '#121215',
+              850: '#18181c',
+              800: '#202026',
+              700: '#2e2e36',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #09090b;
+      color: #f4f4f5;
+      font-family: 'Inter', sans-serif;
+    }
+    /* Prevent mobile scrolling/zooming on drawing surface */
+    #canvas-container {
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      background-image: radial-gradient(#27272a 1px, transparent 1px);
+      background-size: 24px 24px;
+    }
+    canvas {
+      touch-action: none;
+      display: block;
+    }
+    /* Custom subtle scrollbars */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #3f3f46;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #52525b;
+    }
+    /* Glassmorphism utility */
+    .glass-panel {
+      background: rgba(24, 24, 28, 0.85);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    /* Range input styling */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      background: transparent;
+      cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-runnable-track {
+      height: 6px;
+      border-radius: 999px;
+      background: #2e2e36;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      margin-top: -5px;
+      background-color: #6366f1;
+      height: 16px;
+      width: 16px;
+      border-radius: 50%;
+      border: 2px solid #ffffff;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.4);
+    }
+  </style>
+</head>
+<body class="antialiased selection:bg-indigo-500 selection:text-white">
+
+  <!-- TOAST NOTIFICATION CONTAINER -->
+  <div id="toast-container" class="fixed top-4 right-4 z-[100] flex flex-col gap-2 pointer-events-none max-w-xs w-full"></div>
+
+  <!-- ===================================================================== -->
+  <!-- VIEW 1: LOBBY & ROOM BROWSER                                          -->
+  <!-- ===================================================================== -->
+  <div id="lobby-view" class="fixed inset-0 z-40 flex flex-col overflow-y-auto bg-studio-950">
+    <!-- Top Header -->
+    <header class="w-full border-b border-zinc-800/80 bg-studio-900/90 backdrop-blur-md sticky top-0 z-20">
+      <div class="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+        <div class="flex items-center gap-3">
+          <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 via-purple-500 to-pink-500 flex items-center justify-center shadow-lg shadow-indigo-500/20">
+            <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+            </svg>
+          </div>
+          <div>
+            <h1 class="font-bold text-lg tracking-tight text-white leading-none">PeerDraw</h1>
+            <p class="text-[11px] text-zinc-400 mt-0.5">WebRTC Mesh + Firebase Signaling</p>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2.5">
+          <!-- Connection Status Pill -->
+          <div id="fb-status-badge" class="flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-zinc-800/90 border border-zinc-700/70 text-zinc-300">
+            <span id="fb-status-dot" class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+            <span id="fb-status-text">Not Configured</span>
+          </div>
+
+          <!-- Firebase Settings Trigger -->
+          <button onclick="openConfigModal()" class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs font-medium text-zinc-200 transition">
+            <svg class="w-4 h-4 text-indigo-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+              <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+            </svg>
+            <span class="hidden sm:inline">Firebase Config</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Lobby Grid -->
+    <main class="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 grid grid-cols-1 lg:grid-cols-12 gap-6">
+      
+      <!-- Left Column: Identity + Create Room + Join by Code (5 cols) -->
+      <div class="lg:col-span-5 flex flex-col gap-6">
+        
+        <!-- Identity Card -->
+        <section class="bg-studio-900 border border-zinc-800 rounded-2xl p-5 shadow-xl">
+          <h2 class="text-sm font-semibold uppercase tracking-wider text-zinc-400 mb-4 flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-indigo-500"></span>
+            Your Artist Profile
+          </h2>
+          <div class="space-y-4">
+            <div>
+              <label class="block text-xs font-medium text-zinc-400 mb-1.5">Display Name</label>
+              <input id="user-name-input" type="text" maxlength="24" placeholder="Enter your name..."
+                class="w-full px-3.5 py-2.5 rounded-xl bg-studio-950 border border-zinc-800 focus:border-indigo-500 focus:outline-none text-sm text-white transition" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-zinc-400 mb-1.5">Cursor & Badge Color</label>
+              <div id="avatar-color-picker" class="flex flex-wrap items-center gap-2">
+                <!-- Populated by JS -->
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Create Room Card -->
+        <section class="bg-studio-900 border border-zinc-800 rounded-2xl p-5 shadow-xl">
+          <h2 class="text-sm font-semibold uppercase tracking-wider text-zinc-400 mb-4 flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+            Create a Canvas Room
+          </h2>
+          <form id="create-room-form" class="space-y-4">
+            <div>
+              <label class="block text-xs font-medium text-zinc-400 mb-1.5">Room Name</label>
+              <input id="room-name-input" type="text" maxlength="36" required placeholder="e.g. Late Night Sketching"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-studio-950 border border-zinc-800 focus:border-indigo-500 focus:outline-none text-sm text-white transition" />
+            </div>
+
+            <!-- Visibility Toggle -->
+            <div>
+              <label class="block text-xs font-medium text-zinc-400 mb-1.5">Room Visibility</label>
+              <div class="grid grid-cols-2 gap-2 p-1 rounded-xl bg-studio-950 border border-zinc-800">
+                <button type="button" id="btn-vis-public" onclick="setRoomVisibility('public')"
+                  class="py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 bg-indigo-600 text-white shadow transition">
+                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M3.055 11H5a2 2 0 012 2v1a2 2 0 002 2 2 2 0 012 2v2.945M8 3.935V5.5A2.5 2.5 0 0010.5 8h.5a2 2 0 012 2 2 2 0 104 0 2 2 0 012-2h1.064M15 20.488V18a2 2 0 012-2h3.064M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                  </svg>
+                  Public Room
+                </button>
+                <button type="button" id="btn-vis-private" onclick="setRoomVisibility('private')"
+                  class="py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 text-zinc-400 hover:text-white transition">
+                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+                  </svg>
+                  Private (Invite)
+                </button>
+              </div>
+              <p id="vis-helper-text" class="text-[11px] text-zinc-500 mt-1.5">
+                Listed in the public lobby so anyone can discover and join.
+              </p>
+            </div>
+
+            <!-- Optional Passcode -->
+            <div>
+              <label class="block text-xs font-medium text-zinc-400 mb-1.5">Optional Room Passcode</label>
+              <input id="room-passcode-input" type="text" maxlength="20" placeholder="Leave blank for open entry"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-studio-950 border border-zinc-800 focus:border-indigo-500 focus:outline-none text-sm text-white transition" />
+            </div>
+
+            <button type="submit"
+              class="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white font-semibold text-sm shadow-lg shadow-indigo-600/20 transition flex items-center justify-center gap-2">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+              </svg>
+              Create & Enter Studio
+            </button>
+          </form>
+        </section>
+
+        <!-- Join via Room Code / Link -->
+        <section class="bg-studio-900 border border-zinc-800 rounded-2xl p-5 shadow-xl">
+          <h2 class="text-sm font-semibold uppercase tracking-wider text-zinc-400 mb-3 flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-amber-500"></span>
+            Join Private Room by Code or Link
+          </h2>
+          <form id="join-code-form" class="flex gap-2">
+            <input id="join-code-input" type="text" placeholder="Paste Room ID or Invite URL..."
+              class="flex-1 px-3.5 py-2.5 rounded-xl bg-studio-950 border border-zinc-800 focus:border-indigo-500 focus:outline-none text-sm font-mono text-white transition" />
+            <button type="submit"
+              class="px-4 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-sm font-semibold text-white transition">
+              Join
+            </button>
+          </form>
+        </section>
+
+      </div>
+
+      <!-- Right Column: Live Public Rooms Browser (7 cols) -->
+      <div class="lg:col-span-7 flex flex-col">
+        <section class="bg-studio-900 border border-zinc-800 rounded-2xl p-5 sm:p-6 shadow-xl flex-1 flex flex-col">
+          <div class="flex items-center justify-between mb-5">
+            <div>
+              <h2 class="text-base font-bold text-white flex items-center gap-2">
+                Public Rooms
+                <span id="public-room-count" class="px-2 py-0.5 text-xs font-mono rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">0</span>
+              </h2>
+              <p class="text-xs text-zinc-400 mt-0.5">Live active canvases powered by WebRTC P2P mesh</p>
+            </div>
+            <div class="text-xs text-zinc-500 flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+              Realtime Sync
+            </div>
+          </div>
+
+          <!-- Setup Banner if Firebase not connected -->
+          <div id="lobby-config-alert" class="hidden mb-4 p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+            <div class="flex items-start gap-3">
+              <svg class="w-5 h-5 text-amber-400 shrink-0 mt-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+              </svg>
+              <div>
+                <p class="text-xs font-semibold text-amber-300">Firebase Realtime Database Required</p>
+                <p class="text-xs text-amber-200/80 mt-0.5">Paste your Firebase Web Config (with <code class="font-mono">databaseURL</code>) to enable room discovery & WebRTC signaling.</p>
+              </div>
+            </div>
+            <button onclick="openConfigModal()" class="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs shrink-0 transition">
+              Configure Now
+            </button>
+          </div>
+
+          <!-- Room List Container -->
+          <div id="public-rooms-list" class="flex-1 space-y-3 overflow-y-auto max-h-[540px] pr-1">
+            <!-- Empty state -->
+            <div class="h-64 flex flex-col items-center justify-center text-center border border-dashed border-zinc-800 rounded-xl p-6">
+              <div class="w-12 h-12 rounded-2xl bg-zinc-800/80 flex items-center justify-center mb-3 text-zinc-400">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
+                </svg>
+              </div>
+              <p class="text-sm font-medium text-zinc-300">No public rooms active right now</p>
+              <p class="text-xs text-zinc-500 mt-1 max-w-xs">Create a new public room on the left or configure your Firebase project to start collaborating.</p>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- VIEW 2: COLLABORATIVE DRAWING STUDIO                                  -->
+  <!-- ===================================================================== -->
+  <div id="studio-view" class="hidden fixed inset-0 z-30 flex flex-col bg-studio-950">
+    
+    <!-- Top Studio Header Bar -->
+    <header class="h-14 px-3 sm:px-4 border-b border-zinc-800/90 bg-studio-900/95 backdrop-blur-md flex items-center justify-between gap-2 z-20 shrink-0">
+      <!-- Left: Leave + Room Info -->
+      <div class="flex items-center gap-2 sm:gap-3 min-w-0">
+        <button onclick="leaveRoom()" title="Leave Room"
+          class="p-2 rounded-xl bg-zinc-800 hover:bg-red-500/20 hover:text-red-400 text-zinc-300 border border-zinc-700/80 transition shrink-0">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
+          </svg>
+        </button>
+
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <h1 id="studio-room-name" class="font-bold text-sm sm:text-base text-white truncate">Untitled Canvas</h1>
+            <span id="studio-room-badge" class="px-2 py-0.5 text-[10px] font-semibold uppercase rounded-md bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 shrink-0">
+              Public
+            </span>
+          </div>
+          <div class="flex items-center gap-2 text-[11px] text-zinc-400">
+            <span class="font-mono" id="studio-room-id-label">ID: ---</span>
+            <span>•</span>
+            <span id="mesh-health-label" class="text-emerald-400 font-medium">Mesh Ready</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right: Invite Link, Export PNG, Peers Drawer Toggle -->
+      <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <!-- Copy Invite Link -->
+        <button onclick="copyInviteLink()"
+          class="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-md shadow-indigo-600/20 transition">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
+          </svg>
+          <span class="hidden md:inline">Copy Invite Link</span>
+          <span class="md:hidden">Invite</span>
+        </button>
+
+        <!-- Download PNG -->
+        <button onclick="downloadCanvasPNG()" title="Export Canvas as PNG"
+          class="p-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+          </svg>
+        </button>
+
+        <!-- Toggle Peers & Chat Sidebar -->
+        <button onclick="toggleSidebar()" id="sidebar-toggle-btn"
+          class="relative flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 text-xs font-semibold transition">
+          <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
+          </svg>
+          <span id="peer-count-badge" class="font-mono">1</span>
+          <span id="unread-chat-dot" class="hidden absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-pink-500 ring-2 ring-studio-900"></span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Workspace Area -->
+    <div class="relative flex-1 flex overflow-hidden">
+      
+      <!-- Canvas Viewport Wrapper -->
+      <div id="canvas-container" class="relative flex-1 flex items-center justify-center overflow-hidden p-2 sm:p-4">
+        <!-- Responsive Drawing Board Wrapper -->
+        <div id="board-wrapper" class="relative bg-white rounded-xl shadow-2xl overflow-hidden border border-zinc-700/60" style="width: 100%; height: 100%; max-width: 1400px; max-height: 900px;">
+          <!-- Committed Strokes Canvas -->
+          <canvas id="main-canvas" class="absolute inset-0 w-full h-full"></canvas>
+          <!-- Live Shape Preview / Active Stroke Overlay Canvas -->
+          <canvas id="preview-canvas" class="absolute inset-0 w-full h-full pointer-events-none"></canvas>
+          <!-- Floating Text Input Overlay (for Text Tool) -->
+          <input id="canvas-text-input" type="text" placeholder="Type & press Enter..."
+            class="hidden absolute z-30 bg-white/95 text-zinc-900 px-2 py-1 rounded border-2 border-indigo-500 shadow-lg font-sans outline-none min-w-[140px]" />
+          <!-- Live Remote Peer Cursors Layer -->
+          <div id="cursors-layer" class="absolute inset-0 pointer-events-none overflow-hidden z-20"></div>
+        </div>
+
+        <!-- Floating Bottom/Side Tool Dock -->
+        <div class="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 max-w-[96vw] glass-panel rounded-2xl p-2 shadow-2xl flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
+          
+          <!-- Tool Buttons -->
+          <div class="flex items-center gap-1 bg-zinc-900/80 p-1 rounded-xl border border-zinc-800">
+            <button data-tool="pen" onclick="selectTool('pen')" title="Pen Brush"
+              class="tool-btn p-2 rounded-lg bg-indigo-600 text-white transition">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+              </svg>
+            </button>
+            <button data-tool="highlighter" onclick="selectTool('highlighter')" title="Highlighter"
+              class="tool-btn p-2 rounded-lg text-zinc-400 hover:text-white transition">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
+              </svg>
+            </button>
+            <button data-tool="eraser" onclick="selectTool('eraser')" title="Eraser"
+              class="tool-btn p-2 rounded-lg text-zinc-400 hover:text-white transition">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+              </svg>
+            </button>
+            <button data-tool="line" onclick="selectTool('line')" title="Straight Line"
+              class="tool-btn p-2 rounded-lg text-zinc-400 hover:text-white transition">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                <line x1="5" y1="19" x2="19" y2="5" stroke-linecap="round" />
+              </svg>
+            </button>
+            <button data-tool="rect" onclick="selectTool('rect')" title="Rectangle"
+              class="tool-btn p-2 rounded-lg text-zinc-400 hover:text-white transition">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <rect x="4" y="5" width="16" height="14" rx="2" />
+              </svg>
+            </button>
+            <button data-tool="circle" onclick="selectTool('circle')" title="Circle / Ellipse"
+              class="tool-btn p-2 rounded-lg text-zinc-400 hover:text-white transition">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <circle cx="12" cy="12" r="8" />
+              </svg>
+            </button>
+            <button data-tool="fill" onclick="selectTool('fill')" title="Bucket Fill"
+              class="tool-btn p-2 rounded-lg text-zinc-400 hover:text-white transition">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M19 11l-8-8-8.6 8.6a2 2 0 000 2.8l5.2 5.2c.8.8 2 .8 2.8 0L19 11zm-14 2h12m2 4a2 2 0 11-4 0c0-1.1 2-3 2-3s2 1.9 2 3z" />
+              </svg>
+            </button>
+            <button data-tool="text" onclick="selectTool('text')" title="Text Tool"
+              class="tool-btn p-2 rounded-lg text-zinc-400 hover:text-white transition font-serif font-bold text-sm w-8 h-8 flex items-center justify-center">
+              T
+            </button>
+          </div>
+
+          <!-- Divider -->
+          <div class="hidden sm:block h-6 w-px bg-zinc-700/80"></div>
+
+          <!-- Color Swatches + Custom Color Picker -->
+          <div class="flex items-center gap-1.5 bg-zinc-900/80 px-2 py-1.5 rounded-xl border border-zinc-800">
+            <div id="brush-swatches" class="flex items-center gap-1">
+              <!-- Populated via JS -->
+            </div>
+            <label title="Custom Color" class="relative w-6 h-6 rounded-full overflow-hidden border border-zinc-600 cursor-pointer shrink-0 ml-0.5">
+              <input id="custom-color-input" type="color" value="#18181b" class="opacity-0 absolute inset-0 w-full h-full cursor-pointer" />
+              <div class="w-full h-full bg-gradient-to-tr from-pink-500 via-amber-400 to-cyan-400"></div>
+            </label>
+          </div>
+
+          <!-- Divider -->
+          <div class="hidden sm:block h-6 w-px bg-zinc-700/80"></div>
+
+          <!-- Brush Size Slider -->
+          <div class="flex items-center gap-2 bg-zinc-900/80 px-2.5 py-1.5 rounded-xl border border-zinc-800">
+            <span id="brush-size-dot" class="rounded-full bg-white shrink-0" style="width: 6px; height: 6px;"></span>
+            <input id="brush-size-slider" type="range" min="1" max="40" value="4" class="w-16 sm:w-20" />
+            <span id="brush-size-label" class="text-[11px] font-mono text-zinc-300 w-6 text-right">4px</span>
+          </div>
+
+          <!-- Divider -->
+          <div class="hidden sm:block h-6 w-px bg-zinc-700/80"></div>
+
+          <!-- Actions: Undo & Clear -->
+          <div class="flex items-center gap-1 bg-zinc-900/80 p-1 rounded-xl border border-zinc-800">
+            <button onclick="undoLastStroke()" title="Undo My Last Stroke (Ctrl+Z)"
+              class="p-2 rounded-lg text-zinc-300 hover:bg-zinc-800 hover:text-white transition">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6" />
+              </svg>
+            </button>
+            <button onclick="requestClearCanvas()" title="Clear Entire Canvas"
+              class="p-2 rounded-lg text-zinc-300 hover:bg-red-500/20 hover:text-red-400 transition">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+              </svg>
+            </button>
+          </div>
+
+        </div>
+      </div>
+
+      <!-- Collapsible Right Sidebar: Peers & P2P Chat -->
+      <aside id="studio-sidebar" class="hidden w-80 max-w-[88vw] border-l border-zinc-800 bg-studio-900/95 backdrop-blur-xl flex flex-col z-30 absolute md:relative right-0 top-0 bottom-0 shadow-2xl">
+        <!-- Peers Section -->
+        <div class="p-4 border-b border-zinc-800">
+          <div class="flex items-center justify-between mb-3">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-zinc-400">Connected Peers</h3>
+            <button onclick="toggleSidebar()" class="md:hidden text-zinc-400 hover:text-white p-1">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
+          </div>
+          <div id="peers-list" class="space-y-2 max-h-48 overflow-y-auto pr-1">
+            <!-- Populated dynamically -->
+          </div>
+        </div>
+
+        <!-- P2P Room Chat Section -->
+        <div class="flex-1 flex flex-col min-h-0 p-4">
+          <h3 class="text-xs font-bold uppercase tracking-wider text-zinc-400 mb-3">Room Chat</h3>
+          <div id="chat-messages" class="flex-1 overflow-y-auto space-y-2.5 pr-1 text-xs">
+            <div class="text-zinc-500 italic text-center py-4">Messages travel P2P over WebRTC DataChannels.</div>
+          </div>
+          <form id="chat-form" class="mt-3 flex gap-2">
+            <input id="chat-input" type="text" maxlength="250" placeholder="Send message..."
+              class="flex-1 px-3 py-2 rounded-xl bg-studio-950 border border-zinc-800 focus:border-indigo-500 focus:outline-none text-xs text-white" />
+            <button type="submit" class="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition">
+              Send
+            </button>
+          </form>
+        </div>
+      </aside>
+
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL 1: FIREBASE CONFIGURATION                                       -->
+  <!-- ===================================================================== -->
+  <div id="config-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+    <div class="bg-studio-900 border border-zinc-800 rounded-2xl max-w-lg w-full p-6 shadow-2xl">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-lg font-bold text-white">Firebase Realtime Database Setup</h3>
+        <button onclick="closeConfigModal()" class="text-zinc-400 hover:text-white p-1">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <p class="text-xs text-zinc-400 leading-relaxed mb-4">
+        PeerDraw uses <strong class="text-zinc-200">Firebase Realtime Database</strong> for public/private room discovery, WebRTC SDP/ICE signaling, and relay fallback.
+        Paste your Firebase Web App config JSON (or JS object snippet) below. Ensure <code class="text-indigo-400 font-mono">databaseURL</code> is included and RTDB rules allow read/write.
+      </p>
+
+      <div class="mb-4">
+        <label class="block text-xs font-medium text-zinc-300 mb-1.5">Firebase Config JSON</label>
+        <textarea id="firebase-config-textarea" rows="7" placeholder='{
+  "apiKey": "AIzaSy...",
+  "authDomain": "your-app.firebaseapp.com",
+  "databaseURL": "https://your-app-default-rtdb.firebaseio.com",
+  "projectId": "your-app",
+  "storageBucket": "your-app.appspot.com",
+  "messagingSenderId": "123456789",
+  "appId": "1:123456789:web:abcdef"
+}'
+          class="w-full p-3 rounded-xl bg-studio-950 border border-zinc-800 focus:border-indigo-500 focus:outline-none text-xs font-mono text-zinc-200"></textarea>
+      </div>
+
+      <div class="flex items-center justify-between gap-3">
+        <button onclick="clearSavedConfig()" class="px-3 py-2 rounded-xl bg-zinc-800 hover:bg-red-500/20 hover:text-red-400 text-zinc-400 text-xs font-medium transition">
+          Reset Config
+        </button>
+        <div class="flex items-center gap-2">
+          <button onclick="closeConfigModal()" class="px-4 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-semibold transition">
+            Cancel
+          </button>
+          <button onclick="saveAndInitFirebaseConfig()" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-lg shadow-indigo-600/20 transition">
+            Save & Connect
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL 2: PASSCODE / INVITE JOIN PROMPT                                -->
+  <!-- ===================================================================== -->
+  <div id="passcode-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+    <div class="bg-studio-900 border border-zinc-800 rounded-2xl max-w-sm w-full p-6 shadow-2xl">
+      <h3 class="text-base font-bold text-white mb-1" id="passcode-modal-title">Join Room</h3>
+      <p class="text-xs text-zinc-400 mb-4" id="passcode-modal-desc">Confirm your display name and enter the room passcode if required.</p>
+      
+      <form id="passcode-modal-form" class="space-y-3">
+        <div>
+          <label class="block text-xs font-medium text-zinc-400 mb-1">Your Display Name</label>
+          <input id="modal-username-input" type="text" maxlength="24" required
+            class="w-full px-3 py-2 rounded-xl bg-studio-950 border border-zinc-800 focus:border-indigo-500 focus:outline-none text-sm text-white" />
+        </div>
+        <div id="modal-passcode-field">
+          <label class="block text-xs font-medium text-zinc-400 mb-1">Room Passcode</label>
+          <input id="modal-passcode-input" type="password" placeholder="Enter room passcode..."
+            class="w-full px-3 py-2 rounded-xl bg-studio-950 border border-zinc-800 focus:border-indigo-500 focus:outline-none text-sm text-white" />
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closePasscodeModal()" class="px-4 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-semibold">
+            Cancel
+          </button>
+          <button type="submit" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold">
+            Enter Room
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL 3: CONFIRM CLEAR CANVAS                                         -->
+  <!-- ===================================================================== -->
+  <div id="clear-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+    <div class="bg-studio-900 border border-zinc-800 rounded-2xl max-w-sm w-full p-6 shadow-2xl">
+      <h3 class="text-base font-bold text-white mb-2">Clear Shared Canvas?</h3>
+      <p class="text-xs text-zinc-400 mb-5">This will wipe the canvas for everyone currently in the room.</p>
+      <div class="flex justify-end gap-2">
+        <button onclick="document.getElementById('clear-modal').classList.add('hidden')" class="px-4 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-semibold">
+          Cancel
+        </button>
+        <button onclick="confirmClearCanvas()" class="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-semibold">
+          Clear Canvas
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- APPLICATION LOGIC (FIREBASE + WEBRTC MESH + HTML5 CANVAS ENGINE)      -->
+  <!-- ===================================================================== -->
+  <script type="module">
+    import { initializeApp, deleteApp, getApps } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import {
+      getDatabase, ref, set, get, push, update, remove,
+      onValue, onChildAdded, onChildRemoved, onDisconnect, serverTimestamp
+    } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-database.js";
+
+    // -------------------------------------------------------------------------
+    // 1. GLOBAL STATE & CONSTANTS
+    // -------------------------------------------------------------------------
+    const DEFAULT_FIREBASE_CONFIG = {
+      apiKey: "AIzaSyDZT_d5peCD3aiHWlLjK8W7Ct2f5Z3_r2I",
+      authDomain: "rock-league-swipe.firebaseapp.com",
+      databaseURL: "https://rock-league-swipe-default-rtdb.firebaseio.com",
+      projectId: "rock-league-swipe",
+      storageBucket: "rock-league-swipe.firebasestorage.app",
+      messagingSenderId: "450830531157",
+      appId: "1:450830531157:web:ef25a0a89d71e0520432dc",
+      measurementId: "G-DJHLY3FH8G"
+    };
+
+    const AVATAR_COLORS = [
+      '#6366f1', '#ec4899', '#10b981', '#f59e0b',
+      '#06b6d4', '#8b5cf6', '#f43f5e', '#84cc16'
+    ];
+    const BRUSH_SWATCHES = [
+      '#18181b', '#ef4444', '#f97316', '#eab308',
+      '#22c55e', '#06b6d4', '#3b82f6', '#a855f7', '#ffffff'
+    ];
+    const RTC_CONFIG = {
+      iceServers: [
+        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: 'stun:stun1.l.google.com:19302' }
+      ]
+    };
+
+    // Logical canvas coordinate space (normalized 0..1400 x 0..900 so all screen sizes align cleanly)
+    const LOGICAL_W = 1400;
+    const LOGICAL_H = 900;
+
+    const state = {
+      fbApp: null,
+      db: null,
+      fbReady: false,
+
+      peerId: 'peer_' + Math.random().toString(36).substring(2, 10),
+      userName: localStorage.getItem('peerdraw_username') || `Artist-${Math.floor(100 + Math.random() * 900)}`,
+      userColor: localStorage.getItem('peerdraw_color') || AVATAR_COLORS[Math.floor(Math.random() * AVATAR_COLORS.length)],
+
+      roomVisibility: 'public',
+      currentRoom: null, // { id, name, visibility, hostId, passcode }
+      roomListeners: [],
+
+      // WebRTC Mesh: Map<remotePeerId, { pc, dc, makingOffer, ignoreOffer, polite, status, meta }>
+      peers: new Map(),
+      remoteCursors: new Map(),
+
+      // Drawing tool state
+      tool: 'pen',
+      brushColor: '#18181b',
+      brushSize: 4,
+      isDrawing: false,
+      startPt: null,
+      lastPt: null,
+      currentStroke: null,
+
+      // History for Undo & Late-Join Sync
+      strokeHistory: [], // Array of action objects
+      baseSnapshotDataUrl: null, // Optional snapshot if history was compacted or synced
+      hasSyncedInitialState: false,
+
+      sidebarOpen: false,
+      pendingJoinRoom: null
+    };
+
+    // Expose functions to window for inline HTML handlers
+    window.openConfigModal = openConfigModal;
+    window.closeConfigModal = closeConfigModal;
+    window.saveAndInitFirebaseConfig = saveAndInitFirebaseConfig;
+    window.clearSavedConfig = clearSavedConfig;
+    window.setRoomVisibility = setRoomVisibility;
+    window.joinRoomById = joinRoomById;
+    window.closePasscodeModal = closePasscodeModal;
+    window.leaveRoom = leaveRoom;
+    window.copyInviteLink = copyInviteLink;
+    window.downloadCanvasPNG = downloadCanvasPNG;
+    window.toggleSidebar = toggleSidebar;
+    window.selectTool = selectTool;
+    window.undoLastStroke = undoLastStroke;
+    window.requestClearCanvas = requestClearCanvas;
+    window.confirmClearCanvas = confirmClearCanvas;
+
+    // -------------------------------------------------------------------------
+    // 2. INITIALIZATION & UI BOOTSTRAP
+    // -------------------------------------------------------------------------
+    function initUI() {
+      // Populate User Name & Avatar Color Swatches
+      const nameInput = document.getElementById('user-name-input');
+      nameInput.value = state.userName;
+      nameInput.addEventListener('input', (e) => {
+        state.userName = e.target.value.trim() || 'Anonymous';
+        localStorage.setItem('peerdraw_username', state.userName);
+      });
+
+      const avatarContainer = document.getElementById('avatar-color-picker');
+      AVATAR_COLORS.forEach(color => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `w-7 h-7 rounded-full transition transform hover:scale-110 ${state.userColor === color ? 'ring-2 ring-white ring-offset-2 ring-offset-studio-900 scale-110' : ''}`;
+        btn.style.backgroundColor = color;
+        btn.onclick = () => {
+          state.userColor = color;
+          localStorage.setItem('peerdraw_color', color);
+          Array.from(avatarContainer.children).forEach(c => c.classList.remove('ring-2', 'ring-white', 'ring-offset-2', 'ring-offset-studio-900', 'scale-110'));
+          btn.classList.add('ring-2', 'ring-white', 'ring-offset-2', 'ring-offset-studio-900', 'scale-110');
+        };
+        avatarContainer.appendChild(btn);
+      });
+
+      // Populate Brush Color Swatches
+      const brushSwatchContainer = document.getElementById('brush-swatches');
+      BRUSH_SWATCHES.forEach(color => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `w-5 h-5 sm:w-6 sm:h-6 rounded-full border border-zinc-600 transition transform hover:scale-110 ${state.brushColor === color ? 'ring-2 ring-indigo-400 scale-110' : ''}`;
+        btn.style.backgroundColor = color;
+        btn.onclick = () => setBrushColor(color, btn);
+        brushSwatchContainer.appendChild(btn);
+      });
+
+      document.getElementById('custom-color-input').addEventListener('input', (e) => {
+        setBrushColor(e.target.value, null);
+      });
+
+      // Brush Size Slider
+      const sizeSlider = document.getElementById('brush-size-slider');
+      const sizeLabel = document.getElementById('brush-size-label');
+      const sizeDot = document.getElementById('brush-size-dot');
+      sizeSlider.addEventListener('input', (e) => {
+        state.brushSize = parseInt(e.target.value, 10);
+        sizeLabel.textContent = `${state.brushSize}px`;
+        const dotSize = Math.max(4, Math.min(20, state.brushSize));
+        sizeDot.style.width = `${dotSize}px`;
+        sizeDot.style.height = `${dotSize}px`;
+      });
+
+      // Create Room Form
+      document.getElementById('create-room-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (!state.fbReady) {
+          showToast('Please configure Firebase Realtime Database first.', 'error');
+          openConfigModal();
+          return;
+        }
+        const roomName = document.getElementById('room-name-input').value.trim();
+        const passcode = document.getElementById('room-passcode-input').value.trim();
+        if (!roomName) return;
+        await createRoom(roomName, state.roomVisibility, passcode);
+      });
+
+      // Join by Code / Link Form
+      document.getElementById('join-code-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (!state.fbReady) {
+          showToast('Please configure Firebase Realtime Database first.', 'error');
+          openConfigModal();
+          return;
+        }
+        const raw = document.getElementById('join-code-input').value.trim();
+        const extractedId = extractRoomIdFromInput(raw);
+        if (!extractedId) {
+          showToast('Please enter a valid Room ID or Invite Link.', 'error');
+          return;
+        }
+        await joinRoomById(extractedId);
+      });
+
+      // Passcode Modal Submit
+      document.getElementById('passcode-modal-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (!state.pendingJoinRoom) return;
+        const enteredName = document.getElementById('modal-username-input').value.trim();
+        const enteredPass = document.getElementById('modal-passcode-input').value.trim();
+        if (enteredName) {
+          state.userName = enteredName;
+          localStorage.setItem('peerdraw_username', enteredName);
+          document.getElementById('user-name-input').value = enteredName;
+        }
+        if (state.pendingJoinRoom.passcode && enteredPass !== state.pendingJoinRoom.passcode) {
+          showToast('Incorrect room passcode.', 'error');
+          return;
+        }
+        const target = state.pendingJoinRoom;
+        closePasscodeModal();
+        await enterRoom(target);
+      });
+
+      // Chat Form
+      document.getElementById('chat-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const input = document.getElementById('chat-input');
+        const text = input.value.trim();
+        if (!text || !state.currentRoom) return;
+        input.value = '';
+        const msg = {
+          type: 'chat',
+          senderId: state.peerId,
+          senderName: state.userName,
+          senderColor: state.userColor,
+          text,
+          ts: Date.now()
+        };
+        appendChatMessage(msg);
+        broadcastToPeers(msg);
+      });
+
+      // Keyboard shortcuts (Ctrl+Z for Undo)
+      window.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && state.currentRoom) {
+          if (document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'TEXTAREA') return;
+          e.preventDefault();
+          undoLastStroke();
+        }
+      });
+
+      // Initialize Canvas Engine
+      setupCanvasEvents();
+      window.addEventListener('resize', resizeCanvasDisplay);
+
+      // Load Firebase Config if saved or injected
+      bootFirebaseFromStorage();
+    }
+
+    // -------------------------------------------------------------------------
+    // 3. FIREBASE CONFIGURATION & INITIALIZATION
+    // -------------------------------------------------------------------------
+    function bootFirebaseFromStorage() {
+      let configObj = DEFAULT_FIREBASE_CONFIG;
+      const saved = localStorage.getItem('peerdraw_firebase_config');
+      if (saved) {
+        try {
+          const parsed = JSON.parse(saved);
+          if (parsed && parsed.databaseURL) configObj = parsed;
+        } catch (err) {
+          console.warn('Invalid saved Firebase config, falling back to default');
+        }
+      } else if (typeof __firebase_config !== 'undefined' && __firebase_config) {
+        try {
+          const parsed = JSON.parse(__firebase_config);
+          if (parsed && parsed.databaseURL) configObj = parsed;
+        } catch (_) {}
+      }
+
+      if (configObj && configObj.databaseURL) {
+        document.getElementById('firebase-config-textarea').value = JSON.stringify(configObj, null, 2);
+        connectFirebase(configObj);
+      } else {
+        updateFirebaseStatus(false, 'Not Configured');
+        document.getElementById('lobby-config-alert').classList.remove('hidden');
+      }
+    }
+
+    function openConfigModal() {
+      document.getElementById('config-modal').classList.remove('hidden');
+    }
+
+    function closeConfigModal() {
+      document.getElementById('config-modal').classList.add('hidden');
+    }
+
+    function clearSavedConfig() {
+      localStorage.removeItem('peerdraw_firebase_config');
+      document.getElementById('firebase-config-textarea').value = JSON.stringify(DEFAULT_FIREBASE_CONFIG, null, 2);
+      connectFirebase(DEFAULT_FIREBASE_CONFIG);
+      showToast('Reset to built-in Firebase project configuration.', 'info');
+    }
+
+    async function saveAndInitFirebaseConfig() {
+      const raw = document.getElementById('firebase-config-textarea').value.trim();
+      if (!raw) {
+        showToast('Please paste your Firebase config JSON.', 'error');
+        return;
+      }
+      try {
+        // Allow JS object literal syntax (unquoted keys) as well as strict JSON
+        let normalized = raw
+          .replace(/const\s+\w+\s*=\s*/, '')
+          .replace(/;$/, '')
+          .replace(/([{,]\s*)([a-zA-Z0-9_]+)\s*:/g, '$1"$2":')
+          .replace(/'/g, '"');
+        const configObj = JSON.parse(normalized);
+
+        if (!configObj.apiKey || !configObj.databaseURL) {
+          showToast('Config must include "apiKey" and "databaseURL".', 'error');
+          return;
+        }
+        localStorage.setItem('peerdraw_firebase_config', JSON.stringify(configObj));
+        closeConfigModal();
+        await connectFirebase(configObj);
+      } catch (err) {
+        showToast('Invalid JSON format. Check your Firebase config snippet.', 'error');
+      }
+    }
+
+    async function connectFirebase(configObj) {
+      try {
+        // Clean up any existing Firebase app instance
+        for (const app of getApps()) {
+          await deleteApp(app);
+        }
+        state.fbApp = initializeApp(configObj);
+        state.db = getDatabase(state.fbApp);
+
+        // Verify connection via .info/connected
+        const connectedRef = ref(state.db, '.info/connected');
+        onValue(connectedRef, (snap) => {
+          if (snap.val() === true) {
+            state.fbReady = true;
+            updateFirebaseStatus(true, 'Connected');
+            document.getElementById('lobby-config-alert').classList.add('hidden');
+          } else {
+            updateFirebaseStatus(false, 'Connecting...');
+          }
+        });
+
+        subscribeToPublicRooms();
+        checkInviteUrlOnBoot();
+      } catch (err) {
+        console.error('Firebase init error:', err);
+        state.fbReady = false;
+        updateFirebaseStatus(false, 'Connection Error');
+        showToast('Failed to connect to Firebase: ' + err.message, 'error');
+      }
+    }
+
+    function updateFirebaseStatus(connected, label) {
+      const dot = document.getElementById('fb-status-dot');
+      const text = document.getElementById('fb-status-text');
+      text.textContent = label;
+      if (connected) {
+        dot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+      } else {
+        dot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-pulse';
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // 4. LOBBY: PUBLIC ROOMS, PRIVATE ROOMS & INVITE LINKS
+    // -------------------------------------------------------------------------
+    function setRoomVisibility(vis) {
+      state.roomVisibility = vis;
+      const pubBtn = document.getElementById('btn-vis-public');
+      const privBtn = document.getElementById('btn-vis-private');
+      const helper = document.getElementById('vis-helper-text');
+
+      if (vis === 'public') {
+        pubBtn.className = 'py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 bg-indigo-600 text-white shadow transition';
+        privBtn.className = 'py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 text-zinc-400 hover:text-white transition';
+        helper.textContent = 'Listed in the public lobby so anyone can discover and join.';
+      } else {
+        privBtn.className = 'py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 bg-indigo-600 text-white shadow transition';
+        pubBtn.className = 'py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 text-zinc-400 hover:text-white transition';
+        helper.textContent = 'Hidden from the public lobby. Accessible only via Room Code or Invite Link.';
+      }
+    }
+
+    function subscribeToPublicRooms() {
+      if (!state.db) return;
+      const roomsRef = ref(state.db, 'rooms');
+      onValue(roomsRef, (snapshot) => {
+        const listEl = document.getElementById('public-rooms-list');
+        const countEl = document.getElementById('public-room-count');
+        const data = snapshot.val() || {};
+
+        const publicRooms = [];
+        Object.entries(data).forEach(([roomId, roomData]) => {
+          if (!roomData || !roomData.meta) return;
+          const peersObj = roomData.peers || {};
+          const activePeerCount = Object.keys(peersObj).length;
+          // Auto-prune stale empty rooms older than 2 minutes
+          if (activePeerCount === 0 && roomData.meta.createdAt && (Date.now() - roomData.meta.createdAt > 120000)) {
+            remove(ref(state.db, `rooms/${roomId}`)).catch(() => {});
+            return;
+          }
+          if (roomData.meta.visibility === 'public' && activePeerCount > 0) {
+            publicRooms.push({
+              id: roomId,
+              ...roomData.meta,
+              peerCount: activePeerCount
+            });
+          }
+        });
+
+        publicRooms.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+        countEl.textContent = publicRooms.length;
+
+        if (publicRooms.length === 0) {
+          listEl.innerHTML = `
+            <div class="h-64 flex flex-col items-center justify-center text-center border border-dashed border-zinc-800 rounded-xl p-6">
+              <div class="w-12 h-12 rounded-2xl bg-zinc-800/80 flex items-center justify-center mb-3 text-zinc-400">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
+                </svg>
+              </div>
+              <p class="text-sm font-medium text-zinc-300">No public rooms active right now</p>
+              <p class="text-xs text-zinc-500 mt-1 max-w-xs">Create a new public room on the left to start a live P2P drawing session!</p>
+            </div>
+          `;
+          return;
+        }
+
+        listEl.innerHTML = publicRooms.map(room => `
+          <div class="p-4 rounded-xl bg-studio-950/90 border border-zinc-800 hover:border-indigo-500/50 transition flex items-center justify-between gap-4">
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <h3 class="font-semibold text-sm text-white truncate">${escapeHTML(room.name)}</h3>
+                ${room.passcode ? `
+                  <span class="px-1.5 py-0.5 text-[10px] font-medium rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 flex items-center gap-1 shrink-0">
+                    <svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
+                    Locked
+                  </span>
+                ` : ''}
+              </div>
+              <div class="flex items-center gap-2.5 text-xs text-zinc-400 mt-1">
+                <span>Host: <strong class="text-zinc-300 font-medium">${escapeHTML(room.hostName || 'Unknown')}</strong></span>
+                <span>•</span>
+                <span class="flex items-center gap-1 text-emerald-400 font-medium">
+                  <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                  ${room.peerCount} ${room.peerCount === 1 ? 'artist' : 'artists'}
+                </span>
+              </div>
+            </div>
+            <button onclick="joinRoomById('${room.id}')"
+              class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-md shadow-indigo-600/20 transition shrink-0">
+              Join
+            </button>
+          </div>
+        `).join('');
+      });
+    }
+
+    async function createRoom(name, visibility, passcode) {
+      const roomId = generateRoomCode();
+      const roomMeta = {
+        id: roomId,
+        name,
+        visibility,
+        passcode: passcode || '',
+        hostId: state.peerId,
+        hostName: state.userName,
+        createdAt: Date.now()
+      };
+
+      try {
+        await set(ref(state.db, `rooms/${roomId}/meta`), roomMeta);
+        await enterRoom(roomMeta);
+      } catch (err) {
+        showToast('Error creating room: ' + err.message, 'error');
+      }
+    }
+
+    async function joinRoomById(roomId, fromInviteUrl = false) {
+      if (!state.db) return;
+      try {
+        const snap = await get(ref(state.db, `rooms/${roomId}/meta`));
+        if (!snap.exists()) {
+          showToast('Room not found or has already ended.', 'error');
+          clearUrlRoomParam();
+          return;
+        }
+        const roomMeta = { id: roomId, ...snap.val() };
+
+        // Prompt for name / passcode if coming from an invite link or if room is password-protected
+        if (roomMeta.passcode || fromInviteUrl) {
+          state.pendingJoinRoom = roomMeta;
+          document.getElementById('passcode-modal-title').textContent = `Join "${roomMeta.name}"`;
+          document.getElementById('modal-username-input').value = state.userName;
+          const passField = document.getElementById('modal-passcode-field');
+          if (roomMeta.passcode) {
+            passField.classList.remove('hidden');
+            document.getElementById('modal-passcode-input').value = '';
+          } else {
+            passField.classList.add('hidden');
+          }
+          document.getElementById('passcode-modal').classList.remove('hidden');
+          return;
+        }
+
+        await enterRoom(roomMeta);
+      } catch (err) {
+        showToast('Failed to join room: ' + err.message, 'error');
+      }
+    }
+
+    function closePasscodeModal() {
+      state.pendingJoinRoom = null;
+      document.getElementById('passcode-modal').classList.add('hidden');
+    }
+
+    function extractRoomIdFromInput(input) {
+      if (!input) return null;
+      // Check if full URL with ?room= or #room=
+      try {
+        if (input.includes('http://') || input.includes('https://') || input.includes('room=')) {
+          const urlObj = new URL(input.startsWith('http') ? input : `https://example.com/${input.replace(/^[?#]/, '?')}`);
+          const qRoom = urlObj.searchParams.get('room');
+          if (qRoom) return qRoom.trim().toUpperCase();
+          if (urlObj.hash.includes('room=')) {
+            return urlObj.hash.split('room=')[1].split('&')[0].trim().toUpperCase();
+          }
+        }
+      } catch (_) {}
+      // Otherwise assume raw room code
+      return input.replace(/[^a-zA-Z0-9_-]/g, '').toUpperCase();
+    }
+
+    function checkInviteUrlOnBoot() {
+      const params = new URLSearchParams(window.location.search);
+      let roomParam = params.get('room');
+      if (!roomParam && window.location.hash.includes('room=')) {
+        roomParam = window.location.hash.split('room=')[1].split('&')[0];
+      }
+      if (roomParam && !state.currentRoom) {
+        joinRoomById(roomParam.trim().toUpperCase(), true);
+      }
+    }
+
+    function clearUrlRoomParam() {
+      try {
+        if (window.location.protocol === 'blob:') {
+          window.location.hash = '';
+          return;
+        }
+        const url = new URL(window.location.href);
+        url.searchParams.delete('room');
+        url.hash = '';
+        window.history.replaceState({}, '', url.toString());
+      } catch (_) {}
+    }
+
+    function copyInviteLink() {
+      if (!state.currentRoom) return;
+      let inviteUrl = '';
+      if (window.location.protocol === 'blob:') {
+        inviteUrl = `${window.location.origin}${window.location.pathname}#room=${state.currentRoom.id}`;
+      } else {
+        const url = new URL(window.location.href);
+        url.searchParams.set('room', state.currentRoom.id);
+        url.hash = '';
+        inviteUrl = url.toString();
+      }
+
+      // Use fallback-safe execCommand copy inside sandboxed iframes
+      const tempInput = document.createElement('input');
+      tempInput.value = inviteUrl;
+      document.body.appendChild(tempInput);
+      tempInput.select();
+      try {
+        document.execCommand('copy');
+        showToast('Invite link copied to clipboard!', 'success');
+      } catch (_) {
+        showToast('Room Code: ' + state.currentRoom.id, 'info');
+      }
+      document.body.removeChild(tempInput);
+    }
+
+    // -------------------------------------------------------------------------
+    // 5. ENTERING / LEAVING STUDIO & WEBRTC MESH SIGNALING
+    // -------------------------------------------------------------------------
+    async function enterRoom(roomMeta) {
+      state.currentRoom = roomMeta;
+      state.strokeHistory = [];
+      state.baseSnapshotDataUrl = null;
+      state.hasSyncedInitialState = false;
+      state.remoteCursors.clear();
+      document.getElementById('cursors-layer').innerHTML = '';
+      document.getElementById('chat-messages').innerHTML = `
+        <div class="text-zinc-500 italic text-center py-2">Joined ${escapeHTML(roomMeta.name)}. Messages travel P2P over WebRTC!</div>
+      `;
+
+      // Update URL safely (blob: preview origins block history.replaceState with query params)
+      try {
+        if (window.location.protocol === 'blob:') {
+          window.location.hash = `room=${roomMeta.id}`;
+        } else {
+          const url = new URL(window.location.href);
+          url.searchParams.set('room', roomMeta.id);
+          window.history.replaceState({}, '', url.toString());
+        }
+      } catch (_) {}
+
+      // Switch Views
+      document.getElementById('lobby-view').classList.add('hidden');
+      document.getElementById('studio-view').classList.remove('hidden');
+
+      // Update Studio Header
+      document.getElementById('studio-room-name').textContent = roomMeta.name;
+      const badge = document.getElementById('studio-room-badge');
+      badge.textContent = roomMeta.visibility === 'private' ? 'Private' : 'Public';
+      badge.className = roomMeta.visibility === 'private'
+        ? 'px-2 py-0.5 text-[10px] font-semibold uppercase rounded-md bg-amber-500/20 text-amber-300 border border-amber-500/30 shrink-0'
+        : 'px-2 py-0.5 text-[10px] font-semibold uppercase rounded-md bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 shrink-0';
+      document.getElementById('studio-room-id-label').textContent = `Code: ${roomMeta.id}`;
+
+      resizeCanvasDisplay();
+      clearCanvasPixels();
+
+      // Register presence in Firebase RTDB
+      const myPeerRef = ref(state.db, `rooms/${roomMeta.id}/peers/${state.peerId}`);
+      const mySignalsRef = ref(state.db, `rooms/${roomMeta.id}/signals/${state.peerId}`);
+
+      await onDisconnect(myPeerRef).remove();
+      await onDisconnect(mySignalsRef).remove();
+
+      await set(myPeerRef, {
+        id: state.peerId,
+        name: state.userName,
+        color: state.userColor,
+        joinedAt: serverTimestamp()
+      });
+
+      // Listen to peers joining/leaving
+      const peersRef = ref(state.db, `rooms/${roomMeta.id}/peers`);
+      const unsubPeerAdded = onChildAdded(peersRef, (snap) => {
+        const peerData = snap.val();
+        if (!peerData || peerData.id === state.peerId) return;
+        initiateOrRegisterPeer(peerData, true);
+        updatePeersUI();
+      });
+
+      const unsubPeerRemoved = onChildRemoved(peersRef, (snap) => {
+        const removedId = snap.key;
+        cleanupPeerConnection(removedId);
+        updatePeersUI();
+      });
+
+      // Listen for incoming WebRTC SDP / ICE signals addressed to me
+      const unsubSignals = onChildAdded(mySignalsRef, async (snap) => {
+        const sigKey = snap.key;
+        const signal = snap.val();
+        // Immediately consume signal node from RTDB
+        remove(ref(state.db, `rooms/${roomMeta.id}/signals/${state.peerId}/${sigKey}`)).catch(() => {});
+        if (!signal || !signal.from) return;
+        await handleIncomingSignal(signal);
+      });
+
+      // Listen for RTDB Relay Fallback events (used if a peer's firewall blocks WebRTC)
+      const relayRef = ref(state.db, `rooms/${roomMeta.id}/relay`);
+      const unsubRelay = onChildAdded(relayRef, (snap) => {
+        const payload = snap.val();
+        if (!payload || payload.senderId === state.peerId) return;
+        // Ignore old relay messages older than 15 seconds
+        if (payload.ts && Date.now() - payload.ts > 15000) return;
+        handlePeerMessage(payload.senderId, payload);
+      });
+
+      state.roomListeners = [unsubPeerAdded, unsubPeerRemoved, unsubSignals, unsubRelay];
+      updatePeersUI();
+    }
+
+    async function leaveRoom() {
+      if (!state.currentRoom) return;
+      const roomId = state.currentRoom.id;
+
+      // Unsubscribe Firebase listeners
+      state.roomListeners.forEach(unsub => {
+        if (typeof unsub === 'function') unsub();
+      });
+      state.roomListeners = [];
+
+      // Close all WebRTC PeerConnections
+      for (const peerId of Array.from(state.peers.keys())) {
+        cleanupPeerConnection(peerId);
+      }
+
+      // Remove presence & signals from RTDB
+      try {
+        await remove(ref(state.db, `rooms/${roomId}/peers/${state.peerId}`));
+        await remove(ref(state.db, `rooms/${roomId}/signals/${state.peerId}`));
+        // If room is now empty, clean up the room node
+        const remainingPeers = await get(ref(state.db, `rooms/${roomId}/peers`));
+        if (!remainingPeers.exists()) {
+          await remove(ref(state.db, `rooms/${roomId}`));
+        }
+      } catch (_) {}
+
+      state.currentRoom = null;
+      clearUrlRoomParam();
+      document.getElementById('studio-view').classList.add('hidden');
+      document.getElementById('lobby-view').classList.remove('hidden');
+    }
+
+    // -------------------------------------------------------------------------
+    // 6. WEBRTC P2P MESH (POLITE / IMPOLITE NEGOTIATION + DATACHANNELS)
+    // -------------------------------------------------------------------------
+    function initiateOrRegisterPeer(peerMeta, shouldCreateOffer) {
+      const remoteId = peerMeta.id;
+      if (state.peers.has(remoteId)) {
+        const existing = state.peers.get(remoteId);
+        existing.meta = { ...existing.meta, ...peerMeta };
+        return existing;
+      }
+
+      // Deterministic polite/impolite assignment based on lexicographical peerId
+      const polite = state.peerId < remoteId;
+      const pc = new RTCPeerConnection(RTC_CONFIG);
+
+      const peerEntry = {
+        pc,
+        dc: null,
+        makingOffer: false,
+        ignoreOffer: false,
+        polite,
+        status: 'connecting', // 'connecting' | 'p2p' | 'relay'
+        meta: peerMeta
+      };
+      state.peers.set(remoteId, peerEntry);
+
+      // Fallback timer: if WebRTC DataChannel doesn't open within 6 seconds, mark as Relay
+      const fallbackTimer = setTimeout(() => {
+        if (peerEntry.status !== 'p2p') {
+          peerEntry.status = 'relay';
+          updatePeersUI();
+        }
+      }, 6000);
+      peerEntry.fallbackTimer = fallbackTimer;
+
+      // Only the impolite peer creates the initial DataChannel to prevent dual channels
+      if (!polite) {
+        const dc = pc.createDataChannel('peerdraw-stream', { ordered: true });
+        setupDataChannel(remoteId, dc);
+      }
+
+      pc.ondatachannel = (event) => {
+        setupDataChannel(remoteId, event.channel);
+      };
+
+      pc.onicecandidate = ({ candidate }) => {
+        if (candidate && state.currentRoom) {
+          sendSignal(remoteId, {
+            type: 'candidate',
+            candidate: candidate.toJSON()
+          });
+        }
+      };
+
+      pc.onnegotiationneeded = async () => {
+        try {
+          peerEntry.makingOffer = true;
+          await pc.setLocalDescription();
+          sendSignal(remoteId, {
+            type: 'description',
+            description: pc.localDescription.toJSON()
+          });
+        } catch (err) {
+          console.warn('Negotiation error:', err);
+        } finally {
+          peerEntry.makingOffer = false;
+        }
+      };
+
+      pc.onconnectionstatechange = () => {
+        if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') {
+          peerEntry.status = 'relay';
+          updatePeersUI();
+        }
+      };
+
+      return peerEntry;
+    }
+
+    function setupDataChannel(remoteId, dc) {
+      const peerEntry = state.peers.get(remoteId);
+      if (!peerEntry) return;
+      peerEntry.dc = dc;
+
+      dc.onopen = () => {
+        clearTimeout(peerEntry.fallbackTimer);
+        peerEntry.status = 'p2p';
+        updatePeersUI();
+
+        // Request initial canvas state if we just joined and haven't synced yet
+        if (!state.hasSyncedInitialState) {
+          sendToPeer(remoteId, {
+            type: 'sync_request',
+            requesterId: state.peerId
+          });
+        }
+      };
+
+      dc.onclose = () => {
+        peerEntry.status = 'relay';
+        updatePeersUI();
+      };
+
+      dc.onmessage = (event) => {
+        try {
+          const msg = JSON.parse(event.data);
+          handlePeerMessage(remoteId, msg);
+        } catch (err) {
+          console.warn('Malformed P2P message:', err);
+        }
+      };
+    }
+
+    async function handleIncomingSignal(signal) {
+      const remoteId = signal.from;
+      const peerEntry = initiateOrRegisterPeer({
+        id: remoteId,
+        name: signal.fromName || 'Peer',
+        color: signal.fromColor || '#6366f1'
+      }, false);
+
+      const { pc, polite } = peerEntry;
+
+      try {
+        if (signal.type === 'description') {
+          const description = new RTCSessionDescription(signal.description);
+          const offerCollision = (description.type === 'offer') &&
+            (peerEntry.makingOffer || pc.signalingState !== 'stable');
+
+          peerEntry.ignoreOffer = !polite && offerCollision;
+          if (peerEntry.ignoreOffer) return;
+
+          await pc.setRemoteDescription(description);
+          if (description.type === 'offer') {
+            await pc.setLocalDescription();
+            sendSignal(remoteId, {
+              type: 'description',
+              description: pc.localDescription.toJSON()
+            });
+          }
+        } else if (signal.type === 'candidate') {
+          try {
+            await pc.addIceCandidate(new RTCIceCandidate(signal.candidate));
+          } catch (err) {
+            if (!peerEntry.ignoreOffer) throw err;
+          }
+        }
+      } catch (err) {
+        console.warn('Error handling WebRTC signal:', err);
+      }
+    }
+
+    function sendSignal(toPeerId, payload) {
+      if (!state.db || !state.currentRoom) return;
+      const targetRef = push(ref(state.db, `rooms/${state.currentRoom.id}/signals/${toPeerId}`));
+      set(targetRef, {
+        ...payload,
+        from: state.peerId,
+        fromName: state.userName,
+        fromColor: state.userColor
+      }).catch(() => {});
+    }
+
+    function cleanupPeerConnection(remoteId) {
+      const peerEntry = state.peers.get(remoteId);
+      if (peerEntry) {
+        clearTimeout(peerEntry.fallbackTimer);
+        try { if (peerEntry.dc) peerEntry.dc.close(); } catch (_) {}
+        try { if (peerEntry.pc) peerEntry.pc.close(); } catch (_) {}
+        state.peers.delete(remoteId);
+      }
+      const cursorEl = state.remoteCursors.get(remoteId);
+      if (cursorEl) {
+        cursorEl.remove();
+        state.remoteCursors.delete(remoteId);
+      }
+    }
+
+    // Send a message directly to one peer via DataChannel (or RTDB relay fallback)
+    function sendToPeer(remoteId, payload) {
+      const peerEntry = state.peers.get(remoteId);
+      if (peerEntry && peerEntry.dc && peerEntry.dc.readyState === 'open') {
+        peerEntry.dc.send(JSON.stringify(payload));
+      } else {
+        pushRelayFallback(payload);
+      }
+    }
+
+    // Broadcast a message to all connected peers in the room
+    function broadcastToPeers(payload) {
+      let needsRelayFallback = false;
+      for (const [, peerEntry] of state.peers.entries()) {
+        if (peerEntry.dc && peerEntry.dc.readyState === 'open') {
+          peerEntry.dc.send(JSON.stringify(payload));
+        } else {
+          needsRelayFallback = true;
+        }
+      }
+      // If any peer does not have an open DataChannel yet (e.g., symmetric NAT), relay via RTDB
+      if (needsRelayFallback && payload.type !== 'cursor') {
+        pushRelayFallback(payload);
+      }
+    }
+
+    function pushRelayFallback(payload) {
+      if (!state.db || !state.currentRoom) return;
+      const relayListRef = ref(state.db, `rooms/${state.currentRoom.id}/relay`);
+      const newRef = push(relayListRef);
+      set(newRef, {
+        ...payload,
+        senderId: state.peerId,
+        ts: Date.now()
+      }).then(() => {
+        // Auto-expire relay event after 8 seconds to keep RTDB lightweight
+        setTimeout(() => remove(newRef).catch(() => {}), 8000);
+      }).catch(() => {});
+    }
+
+    // -------------------------------------------------------------------------
+    // 7. HANDLING INCOMING P2P EVENTS (DRAW, CURSOR, SYNC, UNDO, CLEAR, CHAT)
+    // -------------------------------------------------------------------------
+    function handlePeerMessage(remoteId, msg) {
+      switch (msg.type) {
+        case 'cursor':
+          renderRemoteCursor(remoteId, msg);
+          break;
+
+        case 'draw_segment':
+          // Live incremental stroke segment for zero-latency feel
+          drawActionOnContext(mainCtx, msg.segment);
+          break;
+
+        case 'commit_action':
+          // Full completed stroke/shape/fill/text action for history & undo accuracy
+          state.strokeHistory.push(msg.action);
+          if (msg.redrawFull) {
+            replayFullHistory();
+          } else {
+            drawActionOnContext(mainCtx, msg.action);
+          }
+          break;
+
+        case 'undo':
+          removeActionById(msg.actionId);
+          replayFullHistory();
+          break;
+
+        case 'clear':
+          state.strokeHistory = [];
+          state.baseSnapshotDataUrl = null;
+          clearCanvasPixels();
+          showToast(`${msg.senderName || 'A peer'} cleared the canvas.`, 'info');
+          break;
+
+        case 'sync_request':
+          // Another peer joined and wants the current canvas state
+          if (state.strokeHistory.length > 0 || state.baseSnapshotDataUrl) {
+            sendToPeer(msg.requesterId, {
+              type: 'sync_state',
+              snapshotDataUrl: mainCanvas.toDataURL('image/png'),
+              strokeHistory: state.strokeHistory.slice(-150) // send recent history for undo support
+            });
+          }
+          break;
+
+        case 'sync_state':
+          if (!state.hasSyncedInitialState) {
+            state.hasSyncedInitialState = true;
+            if (msg.snapshotDataUrl) {
+              state.baseSnapshotDataUrl = msg.snapshotDataUrl;
+              const img = new Image();
+              img.onload = () => {
+                clearCanvasPixels();
+                mainCtx.drawImage(img, 0, 0, LOGICAL_W, LOGICAL_H);
+              };
+              img.src = msg.snapshotDataUrl;
+            }
+          }
+          break;
+
+        case 'chat':
+          appendChatMessage(msg);
+          if (!state.sidebarOpen) {
+            document.getElementById('unread-chat-dot').classList.remove('hidden');
+          }
+          break;
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // 8. HTML5 DRAWING CANVAS ENGINE (RESPONSIVE + HIGH-DPI + FULL TOOLS)
+    // -------------------------------------------------------------------------
+    const mainCanvas = document.getElementById('main-canvas');
+    const previewCanvas = document.getElementById('preview-canvas');
+    const mainCtx = mainCanvas.getContext('2d', { willReadFrequently: true });
+    const previewCtx = previewCanvas.getContext('2d');
+
+    function resizeCanvasDisplay() {
+      const container = document.getElementById('canvas-container');
+      const wrapper = document.getElementById('board-wrapper');
+      if (!container || !wrapper) return;
+
+      const pad = window.innerWidth < 640 ? 16 : 32;
+      const availW = Math.max(280, container.clientWidth - pad);
+      const availH = Math.max(240, container.clientHeight - pad - 56); // leave room for bottom dock
+
+      // Maintain 14:9 aspect ratio cleanly within viewport
+      const targetRatio = LOGICAL_W / LOGICAL_H;
+      let displayW = availW;
+      let displayH = availW / targetRatio;
+
+      if (displayH > availH) {
+        displayH = availH;
+        displayW = availH * targetRatio;
+      }
+
+      wrapper.style.width = `${Math.floor(displayW)}px`;
+      wrapper.style.height = `${Math.floor(displayH)}px`;
+
+      // Set internal backing store to logical resolution
+      if (mainCanvas.width !== LOGICAL_W || mainCanvas.height !== LOGICAL_H) {
+        mainCanvas.width = LOGICAL_W;
+        mainCanvas.height = LOGICAL_H;
+        previewCanvas.width = LOGICAL_W;
+        previewCanvas.height = LOGICAL_H;
+        clearCanvasPixels();
+      }
+    }
+
+    function clearCanvasPixels() {
+      mainCtx.fillStyle = '#ffffff';
+      mainCtx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
+      previewCtx.clearRect(0, 0, LOGICAL_W, LOGICAL_H);
+    }
+
+    function getLogicalCoords(e) {
+      const rect = mainCanvas.getBoundingClientRect();
+      const scaleX = LOGICAL_W / rect.width;
+      const scaleY = LOGICAL_H / rect.height;
+      return {
+        x: Math.round((e.clientX - rect.left) * scaleX * 10) / 10,
+        y: Math.round((e.clientY - rect.top) * scaleY * 10) / 10
+      };
+    }
+
+    let lastCursorBroadcast = 0;
+
+    function setupCanvasEvents() {
+      mainCanvas.addEventListener('pointerdown', (e) => {
+        if (!state.currentRoom) return;
+        e.preventDefault();
+        mainCanvas.setPointerCapture(e.pointerId);
+
+        const pt = getLogicalCoords(e);
+
+        if (state.tool === 'text') {
+          openCanvasTextInput(pt, e);
+          return;
+        }
+
+        if (state.tool === 'fill') {
+          const action = {
+            id: generateActionId(),
+            ownerId: state.peerId,
+            tool: 'fill',
+            x: Math.floor(pt.x),
+            y: Math.floor(pt.y),
+            color: state.brushColor
+          };
+          drawActionOnContext(mainCtx, action);
+          state.strokeHistory.push(action);
+          broadcastToPeers({ type: 'commit_action', action, redrawFull: false });
+          return;
+        }
+
+        state.isDrawing = true;
+        state.startPt = pt;
+        state.lastPt = pt;
+
+        state.currentStroke = {
+          id: generateActionId(),
+          ownerId: state.peerId,
+          tool: state.tool,
+          color: state.tool === 'eraser' ? '#ffffff' : state.brushColor,
+          size: state.tool === 'highlighter' ? state.brushSize * 2.5 : state.brushSize,
+          points: [pt]
+        };
+
+        if (state.tool === 'pen' || state.tool === 'highlighter' || state.tool === 'eraser') {
+          // Draw initial dot
+          const dotAction = { ...state.currentStroke, points: [pt, pt] };
+          drawActionOnContext(mainCtx, dotAction);
+          broadcastToPeers({ type: 'draw_segment', segment: dotAction });
+        }
+      });
+
+      mainCanvas.addEventListener('pointermove', (e) => {
+        if (!state.currentRoom) return;
+        const pt = getLogicalCoords(e);
+
+        // Throttled live cursor broadcast (~30fps)
+        const now = Date.now();
+        if (now - lastCursorBroadcast > 33) {
+          lastCursorBroadcast = now;
+          broadcastToPeers({
+            type: 'cursor',
+            x: pt.x / LOGICAL_W,
+            y: pt.y / LOGICAL_H,
+            name: state.userName,
+            color: state.userColor,
+            tool: state.tool
+          });
+        }
+
+        if (!state.isDrawing || !state.currentStroke) return;
+
+        if (state.tool === 'pen' || state.tool === 'highlighter' || state.tool === 'eraser') {
+          state.currentStroke.points.push(pt);
+          const segment = {
+            tool: state.tool,
+            color: state.currentStroke.color,
+            size: state.currentStroke.size,
+            points: [state.lastPt, pt]
+          };
+          drawActionOnContext(mainCtx, segment);
+          broadcastToPeers({ type: 'draw_segment', segment });
+          state.lastPt = pt;
+        } else if (state.tool === 'line' || state.tool === 'rect' || state.tool === 'circle') {
+          previewCtx.clearRect(0, 0, LOGICAL_W, LOGICAL_H);
+          const previewAction = {
+            tool: state.tool,
+            color: state.brushColor,
+            size: state.brushSize,
+            start: state.startPt,
+            end: pt
+          };
+          drawActionOnContext(previewCtx, previewAction);
+        }
+      });
+
+      const endPointerStroke = (e) => {
+        if (!state.isDrawing || !state.currentStroke) return;
+        state.isDrawing = false;
+        previewCtx.clearRect(0, 0, LOGICAL_W, LOGICAL_H);
+
+        const pt = getLogicalCoords(e);
+
+        if (state.tool === 'line' || state.tool === 'rect' || state.tool === 'circle') {
+          state.currentStroke.start = state.startPt;
+          state.currentStroke.end = pt;
+          drawActionOnContext(mainCtx, state.currentStroke);
+          state.strokeHistory.push(state.currentStroke);
+          broadcastToPeers({
+            type: 'commit_action',
+            action: state.currentStroke,
+            redrawFull: false
+          });
+        } else {
+          // For highlighter, replay cleanly on commit so overlapping segments don't double-darken
+          state.strokeHistory.push(state.currentStroke);
+          const needsCleanReplay = state.tool === 'highlighter';
+          if (needsCleanReplay) replayFullHistory();
+          broadcastToPeers({
+            type: 'commit_action',
+            action: state.currentStroke,
+            redrawFull: needsCleanReplay
+          });
+        }
+
+        state.currentStroke = null;
+      };
+
+      mainCanvas.addEventListener('pointerup', endPointerStroke);
+      mainCanvas.addEventListener('pointercancel', endPointerStroke);
+    }
+
+    function openCanvasTextInput(logicalPt, pointerEvent) {
+      const input = document.getElementById('canvas-text-input');
+      const rect = mainCanvas.getBoundingClientRect();
+      const leftPx = pointerEvent.clientX - rect.left;
+      const topPx = pointerEvent.clientY - rect.top;
+
+      input.style.left = `${Math.min(rect.width - 160, Math.max(8, leftPx))}px`;
+      input.style.top = `${Math.min(rect.height - 40, Math.max(8, topPx))}px`;
+      input.style.color = state.brushColor === '#ffffff' ? '#18181b' : state.brushColor;
+      input.value = '';
+      input.classList.remove('hidden');
+      input.focus();
+
+      const commitText = () => {
+        const text = input.value.trim();
+        input.classList.add('hidden');
+        input.onkeydown = null;
+        input.onblur = null;
+        if (!text) return;
+
+        const action = {
+          id: generateActionId(),
+          ownerId: state.peerId,
+          tool: 'text',
+          x: logicalPt.x,
+          y: logicalPt.y,
+          text,
+          color: state.brushColor,
+          size: Math.max(16, state.brushSize * 4)
+        };
+        drawActionOnContext(mainCtx, action);
+        state.strokeHistory.push(action);
+        broadcastToPeers({ type: 'commit_action', action, redrawFull: false });
+      };
+
+      input.onkeydown = (ev) => {
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          commitText();
+        } else if (ev.key === 'Escape') {
+          input.classList.add('hidden');
+        }
+      };
+      input.onblur = commitText;
+    }
+
+    function drawActionOnContext(ctx, action) {
+      if (!action) return;
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+
+      if (action.tool === 'pen' || action.tool === 'eraser' || action.tool === 'highlighter') {
+        const pts = action.points || [];
+        if (pts.length === 0) {
+          ctx.restore();
+          return;
+        }
+        ctx.strokeStyle = action.color;
+        ctx.lineWidth = action.size;
+        ctx.globalAlpha = action.tool === 'highlighter' ? 0.32 : 1.0;
+
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x, pts[0].y);
+        for (let i = 1; i < pts.length; i++) {
+          ctx.lineTo(pts[i].x, pts[i].y);
+        }
+        ctx.stroke();
+      } else if (action.tool === 'line') {
+        ctx.strokeStyle = action.color;
+        ctx.lineWidth = action.size;
+        ctx.beginPath();
+        ctx.moveTo(action.start.x, action.start.y);
+        ctx.lineTo(action.end.x, action.end.y);
+        ctx.stroke();
+      } else if (action.tool === 'rect') {
+        ctx.strokeStyle = action.color;
+        ctx.lineWidth = action.size;
+        const w = action.end.x - action.start.x;
+        const h = action.end.y - action.start.y;
+        ctx.strokeRect(action.start.x, action.start.y, w, h);
+      } else if (action.tool === 'circle') {
+        ctx.strokeStyle = action.color;
+        ctx.lineWidth = action.size;
+        const rx = Math.abs(action.end.x - action.start.x) / 2;
+        const ry = Math.abs(action.end.y - action.start.y) / 2;
+        const cx = (action.start.x + action.end.x) / 2;
+        const cy = (action.start.y + action.end.y) / 2;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (action.tool === 'text') {
+        ctx.fillStyle = action.color;
+        ctx.font = `600 ${action.size || 22}px Inter, sans-serif`;
+        ctx.textBaseline = 'top';
+        ctx.fillText(action.text, action.x, action.y);
+      } else if (action.tool === 'fill') {
+        floodFillCanvas(ctx, action.x, action.y, action.color);
+      }
+
+      ctx.restore();
+    }
+
+    // Fast scanline flood fill on logical canvas
+    function floodFillCanvas(ctx, startX, startY, fillHex) {
+      const x0 = Math.max(0, Math.min(LOGICAL_W - 1, Math.floor(startX)));
+      const y0 = Math.max(0, Math.min(LOGICAL_H - 1, Math.floor(startY)));
+
+      const imgData = ctx.getImageData(0, 0, LOGICAL_W, LOGICAL_H);
+      const data = imgData.data;
+
+      const targetIdx = (y0 * LOGICAL_W + x0) * 4;
+      const tR = data[targetIdx];
+      const tG = data[targetIdx + 1];
+      const tB = data[targetIdx + 2];
+
+      const fRGB = hexToRgb(fillHex);
+      if (!fRGB) return;
+      if (Math.abs(tR - fRGB.r) < 5 && Math.abs(tG - fRGB.g) < 5 && Math.abs(tB - fRGB.b) < 5) {
+        return; // Same color
+      }
+
+      const tolerance = 32;
+      const visited = new Uint8Array(LOGICAL_W * LOGICAL_H);
+      const stack = [[x0, y0]];
+
+      const matchesTarget = (idx) => {
+        return Math.abs(data[idx] - tR) <= tolerance &&
+               Math.abs(data[idx + 1] - tG) <= tolerance &&
+               Math.abs(data[idx + 2] - tB) <= tolerance;
+      };
+
+      while (stack.length > 0) {
+        const [cx, cy] = stack.pop();
+        const pos = cy * LOGICAL_W + cx;
+        if (visited[pos]) continue;
+
+        let leftX = cx;
+        while (leftX >= 0 && !visited[cy * LOGICAL_W + leftX] && matchesTarget((cy * LOGICAL_W + leftX) * 4)) {
+          leftX--;
+        }
+        leftX++;
+
+        let rightX = cx;
+        while (rightX < LOGICAL_W && !visited[cy * LOGICAL_W + rightX] && matchesTarget((cy * LOGICAL_W + rightX) * 4)) {
+          rightX++;
+        }
+        rightX--;
+
+        for (let x = leftX; x <= rightX; x++) {
+          const p = cy * LOGICAL_W + x;
+          visited[p] = 1;
+          const i = p * 4;
+          data[i] = fRGB.r;
+          data[i + 1] = fRGB.g;
+          data[i + 2] = fRGB.b;
+          data[i + 3] = 255;
+
+          if (cy > 0 && !visited[(cy - 1) * LOGICAL_W + x] && matchesTarget(((cy - 1) * LOGICAL_W + x) * 4)) {
+            stack.push([x, cy - 1]);
+          }
+          if (cy < LOGICAL_H - 1 && !visited[(cy + 1) * LOGICAL_W + x] && matchesTarget(((cy + 1) * LOGICAL_W + x) * 4)) {
+            stack.push([x, cy + 1]);
+          }
+        }
+      }
+
+      ctx.putImageData(imgData, 0, 0);
+    }
+
+    function replayFullHistory() {
+      const renderActions = () => {
+        for (const act of state.strokeHistory) {
+          drawActionOnContext(mainCtx, act);
+        }
+      };
+
+      if (state.baseSnapshotDataUrl) {
+        const img = new Image();
+        img.onload = () => {
+          clearCanvasPixels();
+          mainCtx.drawImage(img, 0, 0, LOGICAL_W, LOGICAL_H);
+          renderActions();
+        };
+        img.src = state.baseSnapshotDataUrl;
+      } else {
+        clearCanvasPixels();
+        renderActions();
+      }
+    }
+
+    function removeActionById(actionId) {
+      const idx = state.strokeHistory.findIndex(a => a.id === actionId);
+      if (idx !== -1) state.strokeHistory.splice(idx, 1);
+    }
+
+    function undoLastStroke() {
+      for (let i = state.strokeHistory.length - 1; i >= 0; i--) {
+        if (state.strokeHistory[i].ownerId === state.peerId) {
+          const removed = state.strokeHistory.splice(i, 1)[0];
+          replayFullHistory();
+          broadcastToPeers({ type: 'undo', actionId: removed.id });
+          return;
+        }
+      }
+      showToast('Nothing to undo.', 'info');
+    }
+
+    function requestClearCanvas() {
+      document.getElementById('clear-modal').classList.remove('hidden');
+    }
+
+    function confirmClearCanvas() {
+      document.getElementById('clear-modal').classList.add('hidden');
+      state.strokeHistory = [];
+      state.baseSnapshotDataUrl = null;
+      clearCanvasPixels();
+      broadcastToPeers({ type: 'clear', senderName: state.userName });
+    }
+
+    function downloadCanvasPNG() {
+      const link = document.createElement('a');
+      const safeName = (state.currentRoom?.name || 'peerdraw').replace(/[^a-z0-9_-]/gi, '_').toLowerCase();
+      link.download = `${safeName}_${Date.now()}.png`;
+      link.href = mainCanvas.toDataURL('image/png');
+      link.click();
+      showToast('Canvas exported as PNG!', 'success');
+    }
+
+    // -------------------------------------------------------------------------
+    // 9. TOOL SELECTION, REMOTE CURSORS, SIDEBAR & PEERS UI
+    // -------------------------------------------------------------------------
+    function selectTool(toolName) {
+      state.tool = toolName;
+      document.querySelectorAll('.tool-btn').forEach(btn => {
+        if (btn.dataset.tool === toolName) {
+          btn.className = 'tool-btn p-2 rounded-lg bg-indigo-600 text-white transition';
+        } else {
+          btn.className = 'tool-btn p-2 rounded-lg text-zinc-400 hover:text-white transition';
+        }
+      });
+    }
+
+    function setBrushColor(color, swatchBtn) {
+      state.brushColor = color;
+      if (state.tool === 'eraser') selectTool('pen');
+      const container = document.getElementById('brush-swatches');
+      Array.from(container.children).forEach(c => c.classList.remove('ring-2', 'ring-indigo-400', 'scale-110'));
+      if (swatchBtn) {
+        swatchBtn.classList.add('ring-2', 'ring-indigo-400', 'scale-110');
+      }
+    }
+
+    function renderRemoteCursor(remoteId, data) {
+      const layer = document.getElementById('cursors-layer');
+      let cursorEl = state.remoteCursors.get(remoteId);
+
+      if (!cursorEl) {
+        cursorEl = document.createElement('div');
+        cursorEl.className = 'absolute top-0 left-0 transition-transform duration-75 ease-out pointer-events-none flex items-start gap-1';
+        cursorEl.innerHTML = `
+          <svg class="w-4 h-4 drop-shadow-md -mt-0.5 -ml-0.5" viewBox="0 0 24 24" fill="${data.color || '#6366f1'}" stroke="#ffffff" stroke-width="1.8">
+            <path d="M5.5 3.21V20.8c0 .45.54.67.85.35l4.86-4.86a.5.5 0 01.35-.15h6.87a.5.5 0 00.35-.85L6.35 2.85a.5.5 0 00-.85.35z"/>
+          </svg>
+          <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold text-white shadow-md whitespace-nowrap" style="background-color: ${data.color || '#6366f1'}">
+            ${escapeHTML(data.name || 'Peer')}
+          </span>
+        `;
+        layer.appendChild(cursorEl);
+        state.remoteCursors.set(remoteId, cursorEl);
+      }
+
+      const pxX = data.x * layer.clientWidth;
+      const pxY = data.y * layer.clientHeight;
+      cursorEl.style.transform = `translate(${pxX}px, ${pxY}px)`;
+    }
+
+    function updatePeersUI() {
+      const totalPeers = 1 + state.peers.size;
+      document.getElementById('peer-count-badge').textContent = totalPeers;
+
+      let p2pCount = 0;
+      let relayCount = 0;
+      for (const [, p] of state.peers.entries()) {
+        if (p.status === 'p2p') p2pCount++;
+        else relayCount++;
+      }
+
+      const healthLabel = document.getElementById('mesh-health-label');
+      if (state.peers.size === 0) {
+        healthLabel.textContent = 'Waiting for peers...';
+        healthLabel.className = 'text-zinc-400';
+      } else if (relayCount === 0) {
+        healthLabel.textContent = `Direct P2P Mesh (${p2pCount})`;
+        healthLabel.className = 'text-emerald-400 font-medium';
+      } else {
+        healthLabel.textContent = `${p2pCount} P2P • ${relayCount} Relay`;
+        healthLabel.className = 'text-amber-400 font-medium';
+      }
+
+      const peersListEl = document.getElementById('peers-list');
+      let html = `
+        <div class="flex items-center justify-between p-2 rounded-xl bg-studio-950 border border-zinc-800">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color: ${state.userColor}"></span>
+            <span class="text-xs font-semibold text-white truncate">${escapeHTML(state.userName)} (You)</span>
+          </div>
+          <span class="px-1.5 py-0.5 text-[10px] font-mono rounded bg-indigo-500/20 text-indigo-300">Host/Local</span>
+        </div>
+      `;
+
+      for (const [id, entry] of state.peers.entries()) {
+        const isP2P = entry.status === 'p2p';
+        const badgeClass = isP2P
+          ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+          : 'bg-amber-500/15 text-amber-400 border border-amber-500/30';
+        const badgeText = isP2P ? 'P2P' : 'Relay';
+
+        html += `
+          <div class="flex items-center justify-between p-2 rounded-xl bg-studio-950 border border-zinc-800">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color: ${entry.meta?.color || '#6366f1'}"></span>
+              <span class="text-xs font-medium text-zinc-200 truncate">${escapeHTML(entry.meta?.name || id.slice(0, 8))}</span>
+            </div>
+            <span class="px-1.5 py-0.5 text-[10px] font-mono rounded ${badgeClass}">${badgeText}</span>
+          </div>
+        `;
+      }
+
+      peersListEl.innerHTML = html;
+    }
+
+    function toggleSidebar() {
+      state.sidebarOpen = !state.sidebarOpen;
+      const sidebar = document.getElementById('studio-sidebar');
+      if (state.sidebarOpen) {
+        sidebar.classList.remove('hidden');
+        document.getElementById('unread-chat-dot').classList.add('hidden');
+      } else {
+        sidebar.classList.add('hidden');
+      }
+      setTimeout(resizeCanvasDisplay, 20);
+    }
+
+    function appendChatMessage(msg) {
+      const box = document.getElementById('chat-messages');
+      const isMe = msg.senderId === state.peerId;
+      const item = document.createElement('div');
+      item.className = `p-2.5 rounded-xl ${isMe ? 'bg-indigo-600/20 border border-indigo-500/30 ml-4' : 'bg-studio-950 border border-zinc-800 mr-4'}`;
+      item.innerHTML = `
+        <div class="flex items-center justify-between gap-2 mb-0.5">
+          <span class="font-semibold text-[11px]" style="color: ${msg.senderColor || '#a5b4fc'}">${escapeHTML(isMe ? 'You' : msg.senderName)}</span>
+          <span class="text-[10px] text-zinc-500">${new Date(msg.ts || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+        </div>
+        <p class="text-zinc-200 break-words leading-snug">${escapeHTML(msg.text)}</p>
+      `;
+      box.appendChild(item);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    // -------------------------------------------------------------------------
+    // 10. HELPERS & TOAST NOTIFICATIONS
+    // -------------------------------------------------------------------------
+    function generateRoomCode() {
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      let code = '';
+      for (let i = 0; i < 6; i++) {
+        code += chars.charAt(Math.floor(Math.random() * chars.length));
+      }
+      return code;
+    }
+
+    function generateActionId() {
+      return `${state.peerId}_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+    }
+
+    function hexToRgb(hex) {
+      const clean = hex.replace('#', '');
+      if (clean.length !== 6) return null;
+      const num = parseInt(clean, 16);
+      return { r: (num >> 16) & 255, g: (num >> 8) & 255, b: num & 255 };
+    }
+
+    function escapeHTML(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const el = document.createElement('div');
+      const colors = {
+        success: 'bg-emerald-950/95 border-emerald-500/50 text-emerald-200',
+        error: 'bg-red-950/95 border-red-500/50 text-red-200',
+        info: 'bg-zinc-900/95 border-zinc-700 text-zinc-200'
+      };
+      el.className = `pointer-events-auto px-4 py-3 rounded-xl border shadow-xl text-xs font-medium backdrop-blur-md transition-all duration-300 ${colors[type] || colors.info}`;
+      el.textContent = message;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transform = 'translateY(-6px)';
+        setTimeout(() => el.remove(), 300);
+      }, 3200);
+    }
+
+    // Start app
+    initUI();
+  </script>
+</body>
+</html>
