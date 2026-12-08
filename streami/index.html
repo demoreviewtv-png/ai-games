@@ -1,1 +1,1928 @@
 
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PulseCast — Firebase WebRTC P2P Live Image & Stream Studio</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          animation: {
+            'pulse-slow': 'pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite',
+            'float-up': 'floatUp 2.2s ease-out forwards',
+          },
+          keyframes: {
+            floatUp: {
+              '0%': { transform: 'translateY(0) scale(0.8)', opacity: '1' },
+              '70%': { opacity: '1' },
+              '100%': { transform: 'translateY(-140px) scale(1.3)', opacity: '0' },
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body {
+      background-color: #09090b;
+      color: #f4f4f5;
+    }
+    /* Custom scrollbar for logs and chat */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #18181b;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #3f3f46;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #52525b;
+    }
+    .glass-panel {
+      background: rgba(24, 24, 27, 0.85);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(63, 63, 70, 0.5);
+    }
+    .canvas-checkerboard {
+      background-image:
+        linear-gradient(45deg, #18181b 25%, transparent 25%),
+        linear-gradient(-45deg, #18181b 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #18181b 75%),
+        linear-gradient(-45deg, transparent 75%, #18181b 75%);
+      background-size: 20px 20px;
+      background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col font-sans antialiased selection:bg-indigo-500/30 selection:text-indigo-200">
+
+  <!-- Toast Notification Container -->
+  <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 pointer-events-none max-w-sm w-full"></div>
+
+  <!-- Firebase Permission / Error Banner (Hidden by default) -->
+  <div id="firebase-error-banner" class="hidden bg-red-950/90 border-b border-red-700/80 text-red-200 px-4 py-3 text-sm">
+    <div class="max-w-7xl mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5">
+        <i data-lucide="alert-triangle" class="w-5 h-5 text-red-400 shrink-0"></i>
+        <div>
+          <span class="font-semibold text-red-100">Firebase Realtime Database Alert:</span>
+          <span id="firebase-error-text">Unable to write signaling data. Ensure RTDB rules allow read/write on <code>/streams</code>.</span>
+        </div>
+      </div>
+      <button onclick="document.getElementById('firebase-error-banner').classList.add('hidden')" class="text-xs bg-red-900 hover:bg-red-800 px-2.5 py-1 rounded-md border border-red-700 transition">
+        Dismiss
+      </button>
+    </div>
+  </div>
+
+  <!-- Top Navigation Header -->
+  <header class="border-b border-zinc-800/80 bg-zinc-950/90 backdrop-blur-md sticky top-0 z-40">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 via-purple-500 to-pink-500 flex items-center justify-center shadow-lg shadow-indigo-500/20">
+          <i data-lucide="radio" class="w-5 h-5 text-white"></i>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="font-bold text-base sm:text-lg tracking-tight text-white">PulseCast P2P</h1>
+            <span class="text-[10px] font-mono uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+              WebRTC + RTDB
+            </span>
+          </div>
+          <p class="text-xs text-zinc-400 hidden sm:block">Direct Peer-to-Peer Image & Live Canvas Broadcast</p>
+        </div>
+      </div>
+
+      <!-- Active Session Pill & Inspector Toggle -->
+      <div class="flex items-center gap-2 sm:gap-3">
+        <div id="header-room-badge" class="hidden items-center gap-2 bg-zinc-900 border border-zinc-800 px-3 py-1.5 rounded-xl">
+          <span id="header-live-dot" class="w-2 h-2 rounded-full bg-rose-500 animate-ping"></span>
+          <span class="text-xs text-zinc-400">Room:</span>
+          <code id="header-room-code" class="text-xs font-mono font-bold text-indigo-400">------</code>
+          <button onclick="window.app.copyRoomLink()" title="Copy Shareable Viewer Link" class="text-zinc-400 hover:text-white p-1 rounded transition">
+            <i data-lucide="link" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+
+        <button id="toggle-inspector-btn" onclick="window.app.toggleInspector()" class="flex items-center gap-1.5 text-xs font-medium bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-800 px-3 py-2 rounded-xl transition">
+          <i data-lucide="terminal" class="w-3.5 h-3.5 text-indigo-400"></i>
+          <span class="hidden sm:inline">Signaling Logs</span>
+          <span id="log-count-badge" class="bg-zinc-800 text-zinc-300 px-1.5 py-0.2 rounded-md text-[10px] font-mono">0</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content Area -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6">
+
+    <!-- VIEW 1: LANDING / ROLE SELECTION -->
+    <section id="landing-view" class="max-w-4xl mx-auto py-4 sm:py-10">
+      <div class="text-center mb-8 sm:mb-10">
+        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-indigo-300 text-xs font-medium mb-4">
+          <i data-lucide="zap" class="w-3.5 h-3.5"></i>
+          Zero-Server Media Relay • Powered by Firebase Realtime Database
+        </div>
+        <h2 class="text-3xl sm:text-4xl font-extrabold tracking-tight text-white mb-3">
+          Stream Live Images & Video Directly Peer-to-Peer
+        </h2>
+        <p class="text-zinc-400 max-w-2xl mx-auto text-sm sm:text-base">
+          Create a live broadcast channel to push full-resolution images, annotated slides, webcam, or screen feeds directly to viewers via WebRTC DataChannels and MediaStreams.
+        </p>
+      </div>
+
+      <!-- Room ID Input Card -->
+      <div class="glass-panel rounded-2xl p-6 sm:p-8 shadow-2xl mb-6">
+        <div class="flex flex-col md:flex-row items-stretch md:items-end justify-between gap-4 pb-6 border-b border-zinc-800">
+          <div class="flex-1">
+            <label for="room-id-input" class="block text-xs font-semibold uppercase tracking-wider text-zinc-400 mb-2">
+              Stream Room ID
+            </label>
+            <div class="flex items-center gap-2">
+              <div class="relative flex-1">
+                <input
+                  id="room-id-input"
+                  type="text"
+                  maxlength="24"
+                  placeholder="Enter or generate room code..."
+                  class="w-full bg-zinc-950 border border-zinc-700 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 rounded-xl px-4 py-3 font-mono text-base sm:text-lg font-bold tracking-widest uppercase text-white outline-none transition"
+                />
+              </div>
+              <button
+                type="button"
+                onclick="window.app.generateNewRoomId()"
+                title="Generate Random Room ID"
+                class="bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 p-3.5 rounded-xl transition flex items-center justify-center shrink-0"
+              >
+                <i data-lucide="shuffle" class="w-5 h-5"></i>
+              </button>
+              <button
+                type="button"
+                onclick="window.app.copyRoomLink()"
+                title="Copy Invite Link"
+                class="bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 p-3.5 rounded-xl transition flex items-center justify-center shrink-0"
+              >
+                <i data-lucide="copy" class="w-5 h-5"></i>
+              </button>
+            </div>
+          </div>
+
+          <div class="md:w-56">
+            <label for="display-name-input" class="block text-xs font-semibold uppercase tracking-wider text-zinc-400 mb-2">
+              Your Display Name
+            </label>
+            <input
+              id="display-name-input"
+              type="text"
+              maxlength="20"
+              placeholder="e.g. StudioHost"
+              class="w-full bg-zinc-950 border border-zinc-700 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 rounded-xl px-4 py-3 text-sm text-white outline-none transition"
+            />
+          </div>
+        </div>
+
+        <!-- Role Choice Cards -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 pt-6">
+          <!-- Broadcaster Card -->
+          <div class="group relative rounded-2xl bg-zinc-900/90 border border-zinc-800 hover:border-indigo-500/60 p-5 transition flex flex-col justify-between">
+            <div>
+              <div class="flex items-center justify-between mb-3">
+                <div class="w-11 h-11 rounded-xl bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center text-indigo-400">
+                  <i data-lucide="cast" class="w-6 h-6"></i>
+                </div>
+                <span class="text-[11px] font-mono text-indigo-400 bg-indigo-500/10 px-2.5 py-1 rounded-full">HOST / SENDER</span>
+              </div>
+              <h3 class="text-lg font-bold text-white mb-1.5">Start Broadcast (Streamer)</h3>
+              <p class="text-xs text-zinc-400 leading-relaxed mb-4">
+                Send live images, drag-and-drop slides, draw live annotations on canvas, or stream webcam/screen directly to multiple P2P viewers.
+              </p>
+            </div>
+            <button
+              onclick="window.app.startAsStreamer()"
+              class="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white font-semibold text-sm shadow-lg shadow-indigo-600/25 flex items-center justify-center gap-2 transition cursor-pointer"
+            >
+              <i data-lucide="radio" class="w-4 h-4"></i>
+              Go Live as Streamer
+            </button>
+          </div>
+
+          <!-- Viewer Card -->
+          <div class="group relative rounded-2xl bg-zinc-900/90 border border-zinc-800 hover:border-emerald-500/60 p-5 transition flex flex-col justify-between">
+            <div>
+              <div class="flex items-center justify-between mb-3">
+                <div class="w-11 h-11 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
+                  <i data-lucide="tv" class="w-6 h-6"></i>
+                </div>
+                <span class="text-[11px] font-mono text-emerald-400 bg-emerald-500/10 px-2.5 py-1 rounded-full">PEER / RECEIVER</span>
+              </div>
+              <h3 class="text-lg font-bold text-white mb-1.5">Watch Stream (Viewer)</h3>
+              <p class="text-xs text-zinc-400 leading-relaxed mb-4">
+                Connect to an active Room ID via Firebase signaling to receive instant HD P2P image pushes, live video canvas, and send live chat reactions.
+              </p>
+            </div>
+            <button
+              onclick="window.app.joinAsViewer()"
+              class="w-full py-3 px-4 rounded-xl bg-zinc-800 hover:bg-emerald-600 text-white font-semibold text-sm border border-zinc-700 hover:border-emerald-500 flex items-center justify-center gap-2 transition cursor-pointer"
+            >
+              <i data-lucide="play" class="w-4 h-4"></i>
+              Join & Watch Stream
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Active Public Rooms Directory (Live from Firebase RTDB) -->
+      <div class="glass-panel rounded-2xl p-5">
+        <div class="flex items-center justify-between mb-3">
+          <div class="flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+            <h3 class="text-xs font-semibold uppercase tracking-wider text-zinc-300">Active Live Rooms on Firebase RTDB</h3>
+          </div>
+          <span class="text-[11px] text-zinc-500 font-mono">rock-league-swipe-default-rtdb</span>
+        </div>
+        <div id="active-rooms-list" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+          <div class="col-span-full text-center py-4 text-xs text-zinc-500">
+            Listening for active broadcasts...
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 2: STREAMER (BROADCASTER) STUDIO -->
+    <section id="streamer-view" class="hidden space-y-6">
+      <!-- Top Studio Action Bar -->
+      <div class="glass-panel rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4">
+        <div class="flex items-center gap-3">
+          <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-500/15 border border-rose-500/30 text-rose-400 text-xs font-bold">
+            <span class="w-2 h-2 rounded-full bg-rose-500 animate-ping"></span>
+            LIVE BROADCASTING
+          </span>
+          <div class="text-sm text-zinc-300">
+            Room: <span id="streamer-room-display" class="font-mono font-bold text-white">------</span>
+          </div>
+          <button onclick="window.app.copyRoomLink()" class="text-xs bg-zinc-800 hover:bg-zinc-700 text-zinc-200 px-2.5 py-1.5 rounded-lg border border-zinc-700 flex items-center gap-1.5 transition">
+            <i data-lucide="share-2" class="w-3.5 h-3.5 text-indigo-400"></i>
+            Share Invite
+          </button>
+        </div>
+
+        <div class="flex items-center gap-3">
+          <div class="flex items-center gap-2 bg-zinc-900 border border-zinc-800 px-3 py-1.5 rounded-xl text-xs">
+            <i data-lucide="users" class="w-4 h-4 text-emerald-400"></i>
+            <span class="text-zinc-400">Connected Viewers:</span>
+            <span id="streamer-viewer-count" class="font-mono font-bold text-white text-sm">0</span>
+          </div>
+
+          <button onclick="window.app.endBroadcast()" class="bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold px-4 py-2 rounded-xl shadow-lg shadow-rose-600/20 flex items-center gap-1.5 transition">
+            <i data-lucide="power" class="w-3.5 h-3.5"></i>
+            End Stream
+          </button>
+        </div>
+      </div>
+
+      <!-- Main Studio Grid -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+        <!-- Left 8 Cols: Live Broadcast Stage & Image Sender Controls -->
+        <div class="lg:col-span-8 space-y-4">
+          <!-- Source Mode Tabs -->
+          <div class="glass-panel rounded-2xl p-2 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5">
+              <button id="mode-image-btn" onclick="window.app.setBroadcastSource('image')" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-indigo-600 text-white flex items-center gap-1.5 transition">
+                <i data-lucide="image" class="w-4 h-4"></i>
+                Image / Slides Studio
+              </button>
+              <button id="mode-webcam-btn" onclick="window.app.setBroadcastSource('webcam')" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-zinc-900 hover:bg-zinc-800 text-zinc-300 flex items-center gap-1.5 transition">
+                <i data-lucide="camera" class="w-4 h-4"></i>
+                Webcam
+              </button>
+              <button id="mode-screen-btn" onclick="window.app.setBroadcastSource('screen')" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-zinc-900 hover:bg-zinc-800 text-zinc-300 flex items-center gap-1.5 transition">
+                <i data-lucide="monitor-up" class="w-4 h-4"></i>
+                Screen Share
+              </button>
+            </div>
+
+            <!-- Instant HD Image Push Trigger -->
+            <button onclick="window.app.pushCurrentFrameOverDataChannel(true)" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 flex items-center gap-1.5 transition">
+              <i data-lucide="send" class="w-3.5 h-3.5"></i>
+              Push HD Frame Now
+            </button>
+          </div>
+
+          <!-- Live Broadcast Canvas Preview -->
+          <div class="relative rounded-2xl overflow-hidden border border-zinc-800 bg-zinc-950 shadow-2xl">
+            <div class="aspect-video w-full relative canvas-checkerboard flex items-center justify-center">
+              <canvas id="broadcast-canvas" class="w-full h-full object-contain cursor-crosshair"></canvas>
+              <!-- Hidden video element for webcam/screen capture compositing -->
+              <video id="hidden-source-video" autoplay playsinline muted class="hidden"></video>
+
+              <!-- Floating Emoji Overlay Container -->
+              <div id="streamer-reactions-layer" class="absolute inset-0 pointer-events-none overflow-hidden"></div>
+
+              <!-- Top-left Live Overlay Tag -->
+              <div class="absolute top-3 left-3 flex items-center gap-2 pointer-events-none">
+                <span class="bg-black/70 backdrop-blur-md text-white text-[11px] font-mono px-2.5 py-1 rounded-lg border border-white/10 flex items-center gap-1.5">
+                  <span class="w-2 h-2 rounded-full bg-rose-500"></span>
+                  OUTGOING STREAM • 1280×720
+                </span>
+                <span id="last-push-badge" class="hidden bg-emerald-950/85 text-emerald-300 text-[11px] font-mono px-2.5 py-1 rounded-lg border border-emerald-500/30">
+                  HD Image Sent ✓
+                </span>
+              </div>
+            </div>
+
+            <!-- Canvas Annotation & Caption Bar -->
+            <div class="bg-zinc-900/95 border-t border-zinc-800 p-3 flex flex-wrap items-center justify-between gap-3">
+              <div class="flex items-center gap-2">
+                <span class="text-xs text-zinc-400 font-medium">Draw:</span>
+                <button onclick="window.app.setBrushColor('#ef4444')" class="w-5 h-5 rounded-full bg-red-500 ring-2 ring-offset-2 ring-offset-zinc-900 ring-transparent focus:ring-white transition" title="Red Pen"></button>
+                <button onclick="window.app.setBrushColor('#22c55e')" class="w-5 h-5 rounded-full bg-emerald-500 ring-2 ring-offset-2 ring-offset-zinc-900 ring-transparent focus:ring-white transition" title="Green Pen"></button>
+                <button onclick="window.app.setBrushColor('#3b82f6')" class="w-5 h-5 rounded-full bg-blue-500 ring-2 ring-offset-2 ring-offset-zinc-900 ring-transparent focus:ring-white transition" title="Blue Pen"></button>
+                <button onclick="window.app.setBrushColor('#eab308')" class="w-5 h-5 rounded-full bg-yellow-500 ring-2 ring-offset-2 ring-offset-zinc-900 ring-transparent focus:ring-white transition" title="Yellow Pen"></button>
+                <button onclick="window.app.clearAnnotations()" class="text-xs bg-zinc-800 hover:bg-zinc-700 text-zinc-300 px-2.5 py-1 rounded-lg border border-zinc-700 ml-1 transition">
+                  Clear Ink
+                </button>
+              </div>
+
+              <div class="flex items-center gap-2 flex-1 sm:flex-initial">
+                <input
+                  id="overlay-caption-input"
+                  type="text"
+                  placeholder="Live lower-third banner text..."
+                  oninput="window.app.updateBannerText(this.value)"
+                  class="bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-1.5 text-xs text-white w-full sm:w-56 outline-none focus:border-indigo-500"
+                />
+              </div>
+            </div>
+          </div>
+
+          <!-- Image Uploader & Slideshow Deck -->
+          <div class="glass-panel rounded-2xl p-5 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 class="text-sm font-bold text-white flex items-center gap-2">
+                  <i data-lucide="images" class="w-4 h-4 text-indigo-400"></i>
+                  Send Live Images (Drag & Drop, Upload, or Ctrl+V Paste)
+                </h3>
+                <p class="text-xs text-zinc-400">Images are broadcast both over live video stream and chunked P2P DataChannel in crisp resolution.</p>
+              </div>
+              <label class="cursor-pointer bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold px-3.5 py-2 rounded-xl flex items-center gap-1.5 transition">
+                <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+                Upload Image(s)
+                <input id="image-file-input" type="file" accept="image/*" multiple class="hidden" onchange="window.app.handleImageFiles(this.files)" />
+              </label>
+            </div>
+
+            <!-- Dropzone -->
+            <div
+              id="image-dropzone"
+              class="border-2 border-dashed border-zinc-700 hover:border-indigo-500/70 rounded-xl p-5 text-center transition bg-zinc-950/50 cursor-pointer"
+              onclick="document.getElementById('image-file-input').click()"
+            >
+              <div class="flex flex-col items-center gap-1.5">
+                <i data-lucide="image-plus" class="w-7 h-7 text-zinc-500"></i>
+                <p class="text-xs font-medium text-zinc-300">Drop image files here, click to browse, or press <kbd class="px-1.5 py-0.5 bg-zinc-800 rounded text-zinc-200 font-mono">Ctrl+V</kbd> anywhere to paste an image</p>
+              </div>
+            </div>
+
+            <!-- Uploaded Image Queue / Deck -->
+            <div id="image-deck-container" class="hidden space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-semibold text-zinc-400 uppercase tracking-wider">Image Deck (Click to Broadcast)</span>
+                <button onclick="window.app.generateSampleSlide()" class="text-xs text-indigo-400 hover:text-indigo-300">+ Add Test Card</button>
+              </div>
+              <div id="image-deck-grid" class="grid grid-cols-3 sm:grid-cols-5 gap-2.5"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right 4 Cols: Connected Peers & Live P2P Chat -->
+        <div class="lg:col-span-4 space-y-4 flex flex-col">
+          <!-- Connected P2P Viewers Card -->
+          <div class="glass-panel rounded-2xl p-4">
+            <div class="flex items-center justify-between mb-3">
+              <h3 class="text-xs font-bold uppercase tracking-wider text-zinc-300 flex items-center gap-1.5">
+                <i data-lucide="network" class="w-4 h-4 text-emerald-400"></i>
+                Active P2P Peer Connections
+              </h3>
+              <span class="text-[11px] font-mono text-zinc-500">1-to-Many Mesh</span>
+            </div>
+            <div id="peers-list" class="space-y-2 max-h-48 overflow-y-auto pr-1">
+              <div class="text-xs text-zinc-500 text-center py-4 border border-dashed border-zinc-800 rounded-xl">
+                Waiting for viewers to join room...
+              </div>
+            </div>
+          </div>
+
+          <!-- P2P DataChannel Live Chat -->
+          <div class="glass-panel rounded-2xl p-4 flex-1 flex flex-col min-h-[340px]">
+            <div class="flex items-center justify-between pb-3 border-b border-zinc-800">
+              <h3 class="text-xs font-bold uppercase tracking-wider text-zinc-300 flex items-center gap-1.5">
+                <i data-lucide="message-square" class="w-4 h-4 text-indigo-400"></i>
+                Live P2P DataChannel Chat
+              </h3>
+              <span class="text-[10px] font-mono text-zinc-500">Direct P2P</span>
+            </div>
+
+            <div id="streamer-chat-messages" class="flex-1 overflow-y-auto py-3 space-y-2.5 max-h-72">
+              <div class="text-xs text-zinc-500 italic text-center">Chat messages travel directly over WebRTC DataChannels.</div>
+            </div>
+
+            <form onsubmit="window.app.sendChatMessage(event, 'streamer')" class="pt-2 border-t border-zinc-800 flex gap-2">
+              <input
+                id="streamer-chat-input"
+                type="text"
+                placeholder="Message all viewers..."
+                class="flex-1 bg-zinc-950 border border-zinc-700 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-indigo-500"
+              />
+              <button type="submit" class="bg-indigo-600 hover:bg-indigo-500 text-white px-3 py-2 rounded-xl text-xs font-semibold transition">
+                Send
+              </button>
+            </form>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- VIEW 3: VIEWER (RECEIVER) EXPERIENCE -->
+    <section id="viewer-view" class="hidden space-y-6">
+      <!-- Top Viewer Status Bar -->
+      <div class="glass-panel rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4">
+        <div class="flex items-center gap-3">
+          <span id="viewer-status-pill" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 text-xs font-bold">
+            <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+            <span id="viewer-status-text">CONNECTING VIA FIREBASE...</span>
+          </span>
+          <div class="text-sm text-zinc-300">
+            Watching Room: <span id="viewer-room-display" class="font-mono font-bold text-white">------</span>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2.5">
+          <div class="hidden sm:flex items-center gap-2 bg-zinc-900 border border-zinc-800 px-3 py-1.5 rounded-xl text-xs">
+            <span class="text-zinc-400">ICE State:</span>
+            <span id="viewer-ice-state" class="font-mono font-semibold text-indigo-400">new</span>
+          </div>
+          <button onclick="window.app.leaveStream()" class="bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-semibold px-3.5 py-2 rounded-xl border border-zinc-700 flex items-center gap-1.5 transition">
+            <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
+            Leave Stream
+          </button>
+        </div>
+      </div>
+
+      <!-- Main Viewer Grid -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <!-- Left 8 Cols: Live Video + High-Res P2P Image Frame Viewer -->
+        <div class="lg:col-span-8 space-y-4">
+          <div class="relative rounded-2xl overflow-hidden border border-zinc-800 bg-zinc-950 shadow-2xl">
+            <div class="aspect-video w-full relative canvas-checkerboard flex items-center justify-center">
+              <!-- Live WebRTC MediaStream Video -->
+              <video id="viewer-remote-video" autoplay playsinline class="w-full h-full object-contain"></video>
+
+              <!-- High-Res P2P Image Overlay Mode (when toggled or when full-res snapshot arrives) -->
+              <img id="viewer-hd-image" alt="Live Streamed Image" class="hidden absolute inset-0 w-full h-full object-contain bg-zinc-950" />
+
+              <!-- Waiting Placeholder -->
+              <div id="viewer-waiting-overlay" class="absolute inset-0 bg-zinc-950/85 backdrop-blur-sm flex flex-col items-center justify-center p-6 text-center">
+                <div class="w-12 h-12 rounded-2xl bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center text-indigo-400 mb-3 animate-pulse">
+                  <i data-lucide="radio" class="w-6 h-6"></i>
+                </div>
+                <h3 id="viewer-waiting-title" class="text-base font-bold text-white mb-1">Establishing WebRTC P2P Handshake...</h3>
+                <p id="viewer-waiting-sub" class="text-xs text-zinc-400 max-w-md">
+                  Exchanging SDP offers and ICE candidates with the broadcaster via Firebase Realtime Database.
+                </p>
+              </div>
+
+              <!-- Floating Reactions Layer -->
+              <div id="viewer-reactions-layer" class="absolute inset-0 pointer-events-none overflow-hidden"></div>
+
+              <!-- Top Badges -->
+              <div class="absolute top-3 left-3 flex items-center gap-2">
+                <span id="viewer-feed-badge" class="bg-black/75 backdrop-blur-md text-white text-[11px] font-mono px-2.5 py-1 rounded-lg border border-white/10">
+                  LIVE P2P VIDEO FEED
+                </span>
+              </div>
+            </div>
+
+            <!-- Viewer Bottom Action Bar -->
+            <div class="bg-zinc-900/95 border-t border-zinc-800 p-3 flex flex-wrap items-center justify-between gap-3">
+              <!-- Display Mode Switcher (Live Stream vs Full-Res P2P Snapshot) -->
+              <div class="flex items-center gap-2">
+                <button id="viewer-mode-stream-btn" onclick="window.app.setViewerDisplayMode('stream')" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white transition">
+                  Live Video Feed
+                </button>
+                <button id="viewer-mode-hd-btn" onclick="window.app.setViewerDisplayMode('hd')" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-zinc-800 text-zinc-300 hover:bg-zinc-700 transition flex items-center gap-1.5">
+                  <span>HD P2P Snapshot</span>
+                  <span id="hd-image-ready-dot" class="hidden w-2 h-2 rounded-full bg-emerald-400"></span>
+                </button>
+              </div>
+
+              <!-- Emoji Reactions & Download Frame -->
+              <div class="flex items-center gap-1.5">
+                <button onclick="window.app.sendReaction('🔥')" class="p-1.5 hover:bg-zinc-800 rounded-lg text-base transition" title="Send Fire">🔥</button>
+                <button onclick="window.app.sendReaction('❤️')" class="p-1.5 hover:bg-zinc-800 rounded-lg text-base transition" title="Send Heart">❤️</button>
+                <button onclick="window.app.sendReaction('👏')" class="p-1.5 hover:bg-zinc-800 rounded-lg text-base transition" title="Send Clap">👏</button>
+                <button onclick="window.app.sendReaction('🤯')" class="p-1.5 hover:bg-zinc-800 rounded-lg text-base transition" title="Mind Blown">🤯</button>
+
+                <div class="h-4 w-px bg-zinc-700 mx-1"></div>
+
+                <button onclick="window.app.downloadCurrentViewerImage()" class="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition">
+                  <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                  Save Image
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Received Image History Strip -->
+          <div id="viewer-gallery-panel" class="hidden glass-panel rounded-2xl p-4">
+            <div class="flex items-center justify-between mb-2.5">
+              <h4 class="text-xs font-bold uppercase tracking-wider text-zinc-300">Received P2P Images</h4>
+              <span id="viewer-received-count" class="text-xs font-mono text-zinc-400">0 images</span>
+            </div>
+            <div id="viewer-received-grid" class="grid grid-cols-3 sm:grid-cols-6 gap-2"></div>
+          </div>
+        </div>
+
+        <!-- Right 4 Cols: P2P Connection Telemetry & Chat -->
+        <div class="lg:col-span-4 space-y-4 flex flex-col">
+          <!-- Connection Telemetry -->
+          <div class="glass-panel rounded-2xl p-4 space-y-2.5">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-zinc-300 flex items-center gap-1.5">
+              <i data-lucide="activity" class="w-4 h-4 text-emerald-400"></i>
+              WebRTC P2P Telemetry
+            </h3>
+            <div class="grid grid-cols-2 gap-2 text-xs">
+              <div class="bg-zinc-950 border border-zinc-800/80 p-2.5 rounded-xl">
+                <div class="text-zinc-500 text-[11px]">DataChannel</div>
+                <div id="viewer-dc-state" class="font-mono font-semibold text-amber-400 mt-0.5">connecting</div>
+              </div>
+              <div class="bg-zinc-950 border border-zinc-800/80 p-2.5 rounded-xl">
+                <div class="text-zinc-500 text-[11px]">Frames / Images</div>
+                <div id="viewer-img-counter" class="font-mono font-semibold text-white mt-0.5">0 received</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- P2P Live Chat -->
+          <div class="glass-panel rounded-2xl p-4 flex-1 flex flex-col min-h-[340px]">
+            <div class="flex items-center justify-between pb-3 border-b border-zinc-800">
+              <h3 class="text-xs font-bold uppercase tracking-wider text-zinc-300 flex items-center gap-1.5">
+                <i data-lucide="message-square" class="w-4 h-4 text-indigo-400"></i>
+                Live Stream Chat (P2P)
+              </h3>
+              <span class="text-[10px] font-mono text-emerald-400">Encrypted DTLS</span>
+            </div>
+
+            <div id="viewer-chat-messages" class="flex-1 overflow-y-auto py-3 space-y-2.5 max-h-72">
+              <div class="text-xs text-zinc-500 italic text-center">Connected directly to broadcaster via WebRTC.</div>
+            </div>
+
+            <form onsubmit="window.app.sendChatMessage(event, 'viewer')" class="pt-2 border-t border-zinc-800 flex gap-2">
+              <input
+                id="viewer-chat-input"
+                type="text"
+                placeholder="Say something to the streamer..."
+                class="flex-1 bg-zinc-950 border border-zinc-700 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-indigo-500"
+              />
+              <button type="submit" class="bg-indigo-600 hover:bg-indigo-500 text-white px-3 py-2 rounded-xl text-xs font-semibold transition">
+                Send
+              </button>
+            </form>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Collapsible Signaling & WebRTC Debug Drawer -->
+  <aside id="inspector-drawer" class="hidden fixed bottom-0 inset-x-0 z-50 bg-zinc-950/95 backdrop-blur-xl border-t border-zinc-800 shadow-2xl">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3">
+      <div class="flex items-center justify-between pb-2 border-b border-zinc-800">
+        <div class="flex items-center gap-2">
+          <i data-lucide="terminal" class="w-4 h-4 text-indigo-400"></i>
+          <span class="text-xs font-bold uppercase tracking-wider text-zinc-200">Firebase RTDB Signaling & WebRTC ICE Inspector</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <button onclick="window.app.clearLogs()" class="text-xs text-zinc-400 hover:text-white px-2 py-1 rounded bg-zinc-900 border border-zinc-800">Clear</button>
+          <button onclick="window.app.toggleInspector()" class="text-xs text-zinc-400 hover:text-white px-2 py-1 rounded bg-zinc-900 border border-zinc-800">Close</button>
+        </div>
+      </div>
+      <div id="signaling-log-list" class="h-44 overflow-y-auto py-2 font-mono text-[11px] space-y-1 text-zinc-300"></div>
+    </div>
+  </aside>
+
+  <!-- Firebase v10 Modular SDK & Application Logic -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import {
+      getDatabase,
+      ref,
+      set,
+      get,
+      push,
+      update,
+      remove,
+      onValue,
+      onChildAdded,
+      onChildRemoved,
+      onDisconnect,
+      serverTimestamp
+    } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+    // =========================================================================
+    // 1. EXACT USER FIREBASE CONFIGURATION
+    // =========================================================================
+    const firebaseConfig = {
+      apiKey: "AIzaSyDZT_d5peCD3aiHWlLjK8W7Ct2f5Z3_r2I",
+      authDomain: "rock-league-swipe.firebaseapp.com",
+      databaseURL: "https://rock-league-swipe-default-rtdb.firebaseio.com",
+      projectId: "rock-league-swipe",
+      storageBucket: "rock-league-swipe.firebasestorage.app",
+      messagingSenderId: "450830531157",
+      appId: "1:450830531157:web:ef25a0a89d71e0520432dc",
+      measurementId: "G-DJHLY3FH8G"
+    };
+
+    // Initialize Firebase App & Realtime Database
+    const firebaseApp = initializeApp(firebaseConfig);
+    const db = getDatabase(firebaseApp);
+
+    // Public STUN servers for NAT traversal
+    const RTC_CONFIG = {
+      iceServers: [
+        { urls: "stun:stun.l.google.com:19302" },
+        { urls: "stun:stun1.l.google.com:19302" },
+        { urls: "stun:stun2.l.google.com:19302" }
+      ]
+    };
+
+    // =========================================================================
+    // 2. APPLICATION STATE & ARCHITECTURE
+    // =========================================================================
+    class PulseCastApp {
+      constructor() {
+        this.role = null; // 'streamer' | 'viewer'
+        this.roomId = "";
+        this.peerId = this.generateId(10);
+        this.displayName = "";
+        this.logs = [];
+        this.firebaseListeners = [];
+
+        // Streamer state
+        this.peerConnections = new Map(); // viewerId -> { pc, dc, name, state }
+        this.canvas = document.getElementById("broadcast-canvas");
+        this.ctx = this.canvas.getContext("2d");
+        this.canvas.width = 1280;
+        this.canvas.height = 720;
+
+        this.sourceMode = "image"; // 'image' | 'webcam' | 'screen'
+        this.mediaStream = null;
+        this.canvasCaptureStream = null;
+        this.renderLoopId = null;
+
+        // Image studio state
+        this.currentImageObj = null;
+        this.currentImageDataUrl = null;
+        this.imageDeck = []; // { id, name, dataUrl, img }
+        this.bannerText = "";
+        this.brushColor = "#ef4444";
+        this.isDrawing = false;
+        this.strokes = []; // Array of { color, points: [{x,y}] }
+        this.currentStroke = null;
+
+        // Viewer state
+        this.viewerPc = null;
+        this.viewerDc = null;
+        this.viewerDisplayMode = "stream"; // 'stream' | 'hd'
+        this.incomingChunks = new Map(); // transferId -> { total, received, chunks: [] }
+        this.receivedImages = [];
+        this.latestViewerImageUrl = null;
+
+        this.initUI();
+        this.listenToActiveRooms();
+      }
+
+      // -----------------------------------------------------------------------
+      // Utility & Logging
+      // -----------------------------------------------------------------------
+      generateId(len = 6) {
+        const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+        let out = "";
+        for (let i = 0; i < len; i++) {
+          out += chars.charAt(Math.floor(Math.random() * chars.length));
+        }
+        return out;
+      }
+
+      log(msg, type = "info") {
+        const time = new Date().toLocaleTimeString();
+        this.logs.unshift({ time, msg, type });
+        if (this.logs.length > 120) this.logs.pop();
+
+        const badge = document.getElementById("log-count-badge");
+        if (badge) badge.textContent = this.logs.length;
+
+        const list = document.getElementById("signaling-log-list");
+        if (list) {
+          const colorClass =
+            type === "error" ? "text-rose-400" :
+            type === "success" ? "text-emerald-400" :
+            type === "signal" ? "text-indigo-400" : "text-zinc-300";
+          const row = document.createElement("div");
+          row.className = `${colorClass} border-b border-zinc-900/80 pb-1`;
+          row.innerHTML = `<span class="text-zinc-500">[${time}]</span> ${this.escapeHtml(msg)}`;
+          list.prepend(row);
+        }
+      }
+
+      clearLogs() {
+        this.logs = [];
+        document.getElementById("signaling-log-list").innerHTML = "";
+        document.getElementById("log-count-badge").textContent = "0";
+      }
+
+      toggleInspector() {
+        document.getElementById("inspector-drawer").classList.toggle("hidden");
+      }
+
+      toast(message, variant = "info") {
+        const container = document.getElementById("toast-container");
+        const el = document.createElement("div");
+        const styles = {
+          info: "bg-zinc-900 border-zinc-700 text-zinc-100",
+          success: "bg-emerald-950/95 border-emerald-700 text-emerald-200",
+          error: "bg-rose-950/95 border-rose-700 text-rose-200"
+        };
+        el.className = `pointer-events-auto border px-4 py-3 rounded-xl shadow-xl text-xs font-medium flex items-center justify-between gap-3 transition-all ${styles[variant] || styles.info}`;
+        el.innerHTML = `<span>${this.escapeHtml(message)}</span>`;
+        container.appendChild(el);
+        setTimeout(() => {
+          el.style.opacity = "0";
+          setTimeout(() => el.remove(), 300);
+        }, 3500);
+      }
+
+      handleFirebaseError(err, context = "") {
+        console.error("Firebase Error:", context, err);
+        this.log(`Firebase Error (${context}): ${err.message}`, "error");
+        const banner = document.getElementById("firebase-error-banner");
+        const text = document.getElementById("firebase-error-text");
+        if (banner && text) {
+          text.textContent = `${context}: ${err.message}. Check that Firebase Realtime Database rules allow read/write on /streams.`;
+          banner.classList.remove("hidden");
+        }
+      }
+
+      escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+
+      // -----------------------------------------------------------------------
+      // Initialization & URL Query Parsing
+      // -----------------------------------------------------------------------
+      initUI() {
+        lucide.createIcons();
+
+        const params = new URLSearchParams(window.location.search);
+        const urlRoom = params.get("room");
+        const roomInput = document.getElementById("room-id-input");
+        const nameInput = document.getElementById("display-name-input");
+
+        if (urlRoom) {
+          roomInput.value = urlRoom.toUpperCase().replace(/[^A-Z0-9_-]/g, "");
+        } else {
+          roomInput.value = this.generateId(6);
+        }
+
+        nameInput.value = `User-${this.generateId(3)}`;
+
+        // Setup Canvas Drawing & Drag/Drop/Paste listeners
+        this.setupCanvasInteractions();
+        this.setupDragDropAndPaste();
+      }
+
+      generateNewRoomId() {
+        const code = this.generateId(6);
+        document.getElementById("room-id-input").value = code;
+        this.toast(`Generated new Room ID: ${code}`);
+      }
+
+      copyRoomLink() {
+        const currentRoom = (this.roomId || document.getElementById("room-id-input").value || "").trim().toUpperCase();
+        if (!currentRoom) {
+          this.toast("Enter a Room ID first", "error");
+          return;
+        }
+        const url = new URL(window.location.href);
+        url.searchParams.set("room", currentRoom);
+        const shareStr = url.toString();
+
+        // Fallback-safe clipboard copy
+        const temp = document.createElement("textarea");
+        temp.value = shareStr;
+        document.body.appendChild(temp);
+        temp.select();
+        try {
+          document.execCommand("copy");
+          this.toast(`Copied invite link for room ${currentRoom}!`, "success");
+        } catch (e) {
+          this.toast(`Room Code: ${currentRoom}`, "info");
+        }
+        document.body.removeChild(temp);
+      }
+
+      // -----------------------------------------------------------------------
+      // Active Rooms Directory (Firebase RTDB Listener)
+      // -----------------------------------------------------------------------
+      listenToActiveRooms() {
+        const streamsRef = ref(db, "streams");
+        onValue(streamsRef, (snapshot) => {
+          const container = document.getElementById("active-rooms-list");
+          if (!container) return;
+
+          const val = snapshot.val();
+          if (!val) {
+            container.innerHTML = `<div class="col-span-full text-center py-4 text-xs text-zinc-500">No live streams active right now. Start one above!</div>`;
+            return;
+          }
+
+          const entries = Object.entries(val).filter(([, data]) => data && data.meta && data.meta.active);
+          if (entries.length === 0) {
+            container.innerHTML = `<div class="col-span-full text-center py-4 text-xs text-zinc-500">No live streams active right now. Start one above!</div>`;
+            return;
+          }
+
+          container.innerHTML = entries.map(([id, data]) => {
+            const host = this.escapeHtml(data.meta.hostName || "Broadcaster");
+            const mode = this.escapeHtml(data.meta.mode || "image");
+            return `
+              <div class="bg-zinc-950/90 border border-zinc-800 hover:border-emerald-500/50 rounded-xl p-3 flex items-center justify-between gap-2 transition">
+                <div class="min-w-0">
+                  <div class="flex items-center gap-1.5">
+                    <span class="w-2 h-2 rounded-full bg-rose-500 animate-ping"></span>
+                    <span class="font-mono font-bold text-xs text-white">${this.escapeHtml(id)}</span>
+                    <span class="text-[10px] px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-300 uppercase">${mode}</span>
+                  </div>
+                  <div class="text-[11px] text-zinc-400 truncate mt-0.5">Host: ${host}</div>
+                </div>
+                <button
+                  onclick="window.app.quickJoinRoom('${this.escapeHtml(id)}')"
+                  class="shrink-0 bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-white border border-emerald-500/30 text-xs font-semibold px-2.5 py-1.5 rounded-lg transition"
+                >
+                  Watch
+                </button>
+              </div>
+            `;
+          }).join("");
+        }, (err) => {
+          this.handleFirebaseError(err, "Reading active streams");
+        });
+      }
+
+      quickJoinRoom(roomId) {
+        document.getElementById("room-id-input").value = roomId;
+        this.joinAsViewer();
+      }
+
+      // =======================================================================
+      // 3. STREAMER (BROADCASTER) LOGIC & 1-TO-MANY WEBRTC SIGNALING
+      // =======================================================================
+      async startAsStreamer() {
+        const rawRoom = document.getElementById("room-id-input").value.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "");
+        if (!rawRoom) {
+          this.toast("Please enter a valid Room ID.", "error");
+          return;
+        }
+        this.roomId = rawRoom;
+        this.displayName = document.getElementById("display-name-input").value.trim() || "Streamer";
+        this.role = "streamer";
+
+        this.log(`Starting broadcast in room "${this.roomId}" as ${this.displayName}...`, "signal");
+
+        try {
+          const roomRef = ref(db, `streams/${this.roomId}`);
+          // Clear stale room data and register fresh metadata
+          await set(roomRef, {
+            meta: {
+              active: true,
+              hostId: this.peerId,
+              hostName: this.displayName,
+              mode: this.sourceMode,
+              createdAt: serverTimestamp()
+            }
+          });
+
+          // Automatically remove room from Firebase RTDB if streamer closes tab/disconnects
+          onDisconnect(roomRef).remove();
+
+          // Switch UI to Streamer Studio
+          document.getElementById("landing-view").classList.add("hidden");
+          document.getElementById("viewer-view").classList.add("hidden");
+          document.getElementById("streamer-view").classList.remove("hidden");
+
+          document.getElementById("header-room-badge").classList.remove("hidden");
+          document.getElementById("header-room-badge").classList.add("flex");
+          document.getElementById("header-room-code").textContent = this.roomId;
+          document.getElementById("streamer-room-display").textContent = this.roomId;
+
+          // Start 30fps broadcast canvas compositor & captureStream
+          this.generateSampleSlide(true);
+          this.startCanvasBroadcastLoop();
+
+          // Listen for incoming viewers requesting a WebRTC connection
+          this.listenForViewers();
+
+          this.toast(`You are LIVE in room ${this.roomId}!`, "success");
+          lucide.createIcons();
+        } catch (err) {
+          this.handleFirebaseError(err, "Creating broadcast room");
+        }
+      }
+
+      listenForViewers() {
+        const viewersRef = ref(db, `streams/${this.roomId}/viewers`);
+        onChildAdded(viewersRef, async (snapshot) => {
+          const viewerId = snapshot.key;
+          const viewerData = snapshot.val();
+          if (!viewerId || this.peerConnections.has(viewerId)) return;
+
+          const viewerName = viewerData?.name || `Viewer-${viewerId.slice(0, 4)}`;
+          this.log(`Viewer joined signaling queue: ${viewerName} (${viewerId})`, "signal");
+          await this.createOfferForViewer(viewerId, viewerName);
+        });
+
+        onChildRemoved(viewersRef, (snapshot) => {
+          const viewerId = snapshot.key;
+          if (viewerId && this.peerConnections.has(viewerId)) {
+            this.log(`Viewer removed from RTDB: ${viewerId}`, "info");
+            this.removePeerConnection(viewerId);
+          }
+        });
+      }
+
+      async createOfferForViewer(viewerId, viewerName) {
+        const pc = new RTCPeerConnection(RTC_CONFIG);
+
+        // Create dedicated P2P DataChannel for HD image transfer, chat & reactions
+        const dc = pc.createDataChannel("pulsecast-p2p", { ordered: true });
+        this.setupStreamerDataChannel(dc, viewerId, viewerName);
+
+        // Attach live canvas video stream tracks (30 FPS)
+        if (!this.canvasCaptureStream) {
+          this.canvasCaptureStream = this.canvas.captureStream(30);
+        }
+        this.canvasCaptureStream.getTracks().forEach((track) => {
+          pc.addTrack(track, this.canvasCaptureStream);
+        });
+
+        this.peerConnections.set(viewerId, {
+          pc,
+          dc,
+          name: viewerName,
+          state: "connecting"
+        });
+        this.renderPeersList();
+
+        // Send Streamer ICE candidates to Firebase RTDB
+        const hostIceRef = ref(db, `streams/${this.roomId}/signaling/${viewerId}/hostCandidates`);
+        pc.onicecandidate = (event) => {
+          if (event.candidate) {
+            push(hostIceRef, event.candidate.toJSON()).catch(() => {});
+          }
+        };
+
+        pc.oniceconnectionstatechange = () => {
+          const state = pc.iceConnectionState;
+          this.log(`ICE state for ${viewerName}: ${state}`, state === "connected" ? "success" : "info");
+          const entry = this.peerConnections.get(viewerId);
+          if (entry) {
+            entry.state = state;
+            this.renderPeersList();
+          }
+          if (state === "failed" || state === "closed") {
+            this.removePeerConnection(viewerId);
+          }
+        };
+
+        try {
+          // Create & set local SDP Offer
+          const offer = await pc.createOffer();
+          await pc.setLocalDescription(offer);
+
+          const offerRef = ref(db, `streams/${this.roomId}/signaling/${viewerId}/offer`);
+          await set(offerRef, {
+            type: offer.type,
+            sdp: offer.sdp
+          });
+          this.log(`Sent SDP Offer to ${viewerName}`, "signal");
+
+          // Listen for Viewer's SDP Answer
+          const answerRef = ref(db, `streams/${this.roomId}/signaling/${viewerId}/answer`);
+          onValue(answerRef, async (snap) => {
+            const answer = snap.val();
+            if (answer && pc.signalingState === "have-local-offer") {
+              this.log(`Received SDP Answer from ${viewerName}`, "signal");
+              await pc.setRemoteDescription(new RTCSessionDescription(answer));
+            }
+          });
+
+          // Listen for Viewer's ICE Candidates
+          const viewerIceRef = ref(db, `streams/${this.roomId}/signaling/${viewerId}/viewerCandidates`);
+          onChildAdded(viewerIceRef, async (snap) => {
+            const candidate = snap.val();
+            if (candidate) {
+              try {
+                await pc.addIceCandidate(new RTCIceCandidate(candidate));
+              } catch (e) {
+                // Ignore benign candidate race conditions
+              }
+            }
+          });
+        } catch (err) {
+          this.log(`Error creating offer for ${viewerName}: ${err.message}`, "error");
+        }
+      }
+
+      setupStreamerDataChannel(dc, viewerId, viewerName) {
+        dc.onopen = () => {
+          this.log(`DataChannel OPEN with ${viewerName}`, "success");
+          this.toast(`${viewerName} connected P2P!`, "success");
+          // Immediately send the current HD image snapshot to the newly connected viewer
+          this.sendCurrentImageToSinglePeer(dc);
+        };
+
+        dc.onmessage = (event) => {
+          try {
+            const msg = JSON.parse(event.data);
+            if (msg.type === "chat") {
+              this.appendChatMessage("streamer", msg.sender, msg.text, false);
+              // Relay chat to all other connected P2P viewers
+              this.broadcastDataChannelMessage(msg, viewerId);
+            } else if (msg.type === "reaction") {
+              this.spawnFloatingEmoji("streamer-reactions-layer", msg.emoji);
+              this.broadcastDataChannelMessage(msg, viewerId);
+            }
+          } catch (e) {
+            console.warn("Invalid DC message", e);
+          }
+        };
+
+        dc.onclose = () => {
+          this.log(`DataChannel CLOSED with ${viewerName}`, "info");
+        };
+      }
+
+      removePeerConnection(viewerId) {
+        const entry = this.peerConnections.get(viewerId);
+        if (entry) {
+          try { entry.dc?.close(); } catch {}
+          try { entry.pc?.close(); } catch {}
+          this.peerConnections.delete(viewerId);
+          this.renderPeersList();
+        }
+      }
+
+      renderPeersList() {
+        const list = document.getElementById("peers-list");
+        const countEl = document.getElementById("streamer-viewer-count");
+        if (countEl) countEl.textContent = this.peerConnections.size;
+
+        if (!list) return;
+        if (this.peerConnections.size === 0) {
+          list.innerHTML = `<div class="text-xs text-zinc-500 text-center py-4 border border-dashed border-zinc-800 rounded-xl">Waiting for viewers to join room...</div>`;
+          return;
+        }
+
+        list.innerHTML = Array.from(this.peerConnections.entries()).map(([id, peer]) => {
+          const isConnected = peer.state === "connected" || peer.state === "completed";
+          const badgeColor = isConnected
+            ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30"
+            : "bg-amber-500/15 text-amber-300 border-amber-500/30";
+          return `
+            <div class="flex items-center justify-between bg-zinc-950 border border-zinc-800/90 px-3 py-2 rounded-xl text-xs">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="w-2 h-2 rounded-full ${isConnected ? 'bg-emerald-400' : 'bg-amber-400 animate-pulse'}"></span>
+                <span class="font-medium text-zinc-200 truncate">${this.escapeHtml(peer.name)}</span>
+              </div>
+              <span class="font-mono text-[10px] px-2 py-0.5 rounded-md border ${badgeColor}">${peer.state}</span>
+            </div>
+          `;
+        }).join("");
+      }
+
+      // -----------------------------------------------------------------------
+      // Streamer Image Sending & Canvas Rendering Engine
+      // -----------------------------------------------------------------------
+      startCanvasBroadcastLoop() {
+        const videoEl = document.getElementById("hidden-source-video");
+
+        const renderFrame = () => {
+          const w = this.canvas.width;
+          const h = this.canvas.height;
+
+          // Clear canvas background
+          this.ctx.fillStyle = "#09090b";
+          this.ctx.fillRect(0, 0, w, h);
+
+          if ((this.sourceMode === "webcam" || this.sourceMode === "screen") && videoEl.readyState >= 2) {
+            // Draw live video aspect-fitted
+            this.drawAspectFitted(videoEl, videoEl.videoWidth || w, videoEl.videoHeight || h, w, h);
+          } else if (this.currentImageObj) {
+            // Draw active broadcast image aspect-fitted
+            this.drawAspectFitted(this.currentImageObj, this.currentImageObj.width, this.currentImageObj.height, w, h);
+          }
+
+          // Render live freehand annotations
+          this.ctx.lineCap = "round";
+          this.ctx.lineJoin = "round";
+          this.ctx.lineWidth = 6;
+          for (const stroke of this.strokes) {
+            if (stroke.points.length < 2) continue;
+            this.ctx.strokeStyle = stroke.color;
+            this.ctx.beginPath();
+            this.ctx.moveTo(stroke.points[0].x, stroke.points[0].y);
+            for (let i = 1; i < stroke.points.length; i++) {
+              this.ctx.lineTo(stroke.points[i].x, stroke.points[i].y);
+            }
+            this.ctx.stroke();
+          }
+
+          // Render lower-third banner overlay if set
+          if (this.bannerText.trim()) {
+            this.ctx.fillStyle = "rgba(9, 9, 11, 0.82)";
+            this.ctx.fillRect(36, h - 88, w - 72, 54);
+            this.ctx.fillStyle = "#6366f1";
+            this.ctx.fillRect(36, h - 88, 8, 54);
+
+            this.ctx.fillStyle = "#ffffff";
+            this.ctx.font = "600 24px Inter, sans-serif";
+            this.ctx.fillText(this.bannerText.trim(), 62, h - 53);
+          }
+
+          this.renderLoopId = requestAnimationFrame(renderFrame);
+        };
+
+        if (this.renderLoopId) cancelAnimationFrame(this.renderLoopId);
+        renderFrame();
+      }
+
+      drawAspectFitted(source, srcW, srcH, dstW, dstH) {
+        const scale = Math.min(dstW / srcW, dstH / srcH);
+        const drawW = srcW * scale;
+        const drawH = srcH * scale;
+        const offsetX = (dstW - drawW) / 2;
+        const offsetY = (dstH - drawH) / 2;
+        this.ctx.drawImage(source, offsetX, offsetY, drawW, drawH);
+      }
+
+      async setBroadcastSource(mode) {
+        // Stop existing camera/screen tracks if switching away
+        if (this.mediaStream) {
+          this.mediaStream.getTracks().forEach((t) => t.stop());
+          this.mediaStream = null;
+        }
+
+        const videoEl = document.getElementById("hidden-source-video");
+
+        if (mode === "webcam") {
+          try {
+            this.mediaStream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 }, audio: false });
+            videoEl.srcObject = this.mediaStream;
+            this.sourceMode = "webcam";
+            this.toast("Switched to Webcam feed", "success");
+          } catch (err) {
+            this.toast("Could not access webcam: " + err.message, "error");
+            return;
+          }
+        } else if (mode === "screen") {
+          try {
+            this.mediaStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+            videoEl.srcObject = this.mediaStream;
+            this.sourceMode = "screen";
+            this.mediaStream.getVideoTracks()[0].onended = () => this.setBroadcastSource("image");
+            this.toast("Switched to Screen Share", "success");
+          } catch (err) {
+            this.toast("Screen share cancelled", "info");
+            return;
+          }
+        } else {
+          this.sourceMode = "image";
+          this.toast("Switched to Image / Slides Studio", "info");
+        }
+
+        // Update button styles
+        ["image", "webcam", "screen"].forEach((m) => {
+          const btn = document.getElementById(`mode-${m}-btn`);
+          if (!btn) return;
+          if (m === this.sourceMode) {
+            btn.className = "px-3.5 py-2 rounded-xl text-xs font-semibold bg-indigo-600 text-white flex items-center gap-1.5 transition";
+          } else {
+            btn.className = "px-3.5 py-2 rounded-xl text-xs font-semibold bg-zinc-900 hover:bg-zinc-800 text-zinc-300 flex items-center gap-1.5 transition";
+          }
+        });
+
+        // Update Firebase RTDB room metadata
+        if (this.roomId) {
+          update(ref(db, `streams/${this.roomId}/meta`), { mode: this.sourceMode }).catch(() => {});
+        }
+      }
+
+      handleImageFiles(fileList) {
+        if (!fileList || fileList.length === 0) return;
+        Array.from(fileList).forEach((file, idx) => {
+          if (!file.type.startsWith("image/")) return;
+          const reader = new FileReader();
+          reader.onload = (e) => {
+            const dataUrl = e.target.result;
+            const img = new Image();
+            img.onload = () => {
+              const item = {
+                id: this.generateId(6),
+                name: file.name || `Slide ${this.imageDeck.length + 1}`,
+                dataUrl,
+                img
+              };
+              this.imageDeck.push(item);
+              this.renderImageDeck();
+
+              // Automatically set and broadcast the first uploaded image
+              if (idx === 0) {
+                this.selectDeckImage(item.id);
+              }
+            };
+            img.src = dataUrl;
+          };
+          reader.readAsDataURL(file);
+        });
+      }
+
+      generateSampleSlide(silent = false) {
+        const tempCanvas = document.createElement("canvas");
+        tempCanvas.width = 1280;
+        tempCanvas.height = 720;
+        const tctx = tempCanvas.getContext("2d");
+
+        const grad = tctx.createLinearGradient(0, 0, 1280, 720);
+        grad.addColorStop(0, "#1e1b4b");
+        grad.addColorStop(0.5, "#312e81");
+        grad.addColorStop(1, "#0f172a");
+        tctx.fillStyle = grad;
+        tctx.fillRect(0, 0, 1280, 720);
+
+        // Decorative grid
+        tctx.strokeStyle = "rgba(255,255,255,0.06)";
+        tctx.lineWidth = 2;
+        for (let x = 0; x < 1280; x += 64) {
+          tctx.beginPath(); tctx.moveTo(x, 0); tctx.lineTo(x, 720); tctx.stroke();
+        }
+        for (let y = 0; y < 720; y += 64) {
+          tctx.beginPath(); tctx.moveTo(0, y); tctx.lineTo(1280, y); tctx.stroke();
+        }
+
+        tctx.fillStyle = "#818cf8";
+        tctx.font = "700 26px JetBrains Mono, monospace";
+        tctx.fillText(`ROOM: ${this.roomId || "LIVE"}`, 80, 110);
+
+        tctx.fillStyle = "#ffffff";
+        tctx.font = "800 62px Inter, sans-serif";
+        tctx.fillText("PulseCast P2P Live Stream", 80, 210);
+
+        tctx.fillStyle = "#cbd5e1";
+        tctx.font = "400 30px Inter, sans-serif";
+        tctx.fillText("Upload, drop, or paste any image to send it live to all viewers.", 80, 275);
+
+        tctx.fillStyle = "#10b981";
+        tctx.font = "600 22px JetBrains Mono, monospace";
+        tctx.fillText(`Timestamp: ${new Date().toLocaleTimeString()}`, 80, 620);
+
+        const dataUrl = tempCanvas.toDataURL("image/jpeg", 0.92);
+        const img = new Image();
+        img.onload = () => {
+          const item = {
+            id: this.generateId(6),
+            name: `Card #${this.imageDeck.length + 1}`,
+            dataUrl,
+            img
+          };
+          this.imageDeck.push(item);
+          this.renderImageDeck();
+          this.selectDeckImage(item.id, silent);
+        };
+        img.src = dataUrl;
+      }
+
+      renderImageDeck() {
+        const container = document.getElementById("image-deck-container");
+        const grid = document.getElementById("image-deck-grid");
+        if (!container || !grid) return;
+
+        container.classList.remove("hidden");
+        grid.innerHTML = this.imageDeck.map((item) => {
+          const isActive = this.currentImageDataUrl === item.dataUrl;
+          return `
+            <button
+              type="button"
+              onclick="window.app.selectDeckImage('${item.id}')"
+              class="group relative aspect-video rounded-xl overflow-hidden border-2 ${isActive ? 'border-indigo-500 ring-2 ring-indigo-500/30' : 'border-zinc-800 hover:border-zinc-600'} bg-zinc-950 transition"
+            >
+              <img src="${item.dataUrl}" alt="${this.escapeHtml(item.name)}" class="w-full h-full object-cover" />
+              <div class="absolute inset-x-0 bottom-0 bg-black/75 px-1.5 py-0.5 text-[10px] text-zinc-200 truncate">
+                ${this.escapeHtml(item.name)}
+              </div>
+            </button>
+          `;
+        }).join("");
+      }
+
+      selectDeckImage(id, silent = false) {
+        const item = this.imageDeck.find((x) => x.id === id);
+        if (!item) return;
+
+        this.currentImageObj = item.img;
+        this.currentImageDataUrl = item.dataUrl;
+        if (this.sourceMode !== "image") {
+          this.setBroadcastSource("image");
+        }
+        this.renderImageDeck();
+
+        // Push full-resolution image to all connected WebRTC DataChannel peers
+        this.pushCurrentFrameOverDataChannel(!silent, item.dataUrl, item.name);
+      }
+
+      // Send chunked HD image over WebRTC DataChannel to avoid SCTP 64KB message limit
+      pushCurrentFrameOverDataChannel(showFeedback = true, explicitDataUrl = null, label = "Live Frame") {
+        const dataUrl = explicitDataUrl || this.canvas.toDataURL("image/jpeg", 0.9);
+        this.currentImageDataUrl = dataUrl;
+
+        let sentCount = 0;
+        this.peerConnections.forEach((peer) => {
+          if (peer.dc && peer.dc.readyState === "open") {
+            this.sendChunkedImage(peer.dc, dataUrl, label);
+            sentCount++;
+          }
+        });
+
+        if (showFeedback) {
+          const badge = document.getElementById("last-push-badge");
+          if (badge) {
+            badge.textContent = sentCount > 0 ? `HD Image Sent to ${sentCount} Peer(s) ✓` : "Canvas Updated (0 Viewers)";
+            badge.classList.remove("hidden");
+            setTimeout(() => badge.classList.add("hidden"), 2800);
+          }
+          if (sentCount > 0) {
+            this.log(`Sent HD image (${Math.round(dataUrl.length / 1024)} KB) over P2P DataChannel to ${sentCount} viewer(s)`, "success");
+          }
+        }
+      }
+
+      sendCurrentImageToSinglePeer(dc) {
+        if (!this.currentImageDataUrl || dc.readyState !== "open") return;
+        this.sendChunkedImage(dc, this.currentImageDataUrl, "Initial Sync Frame");
+      }
+
+      sendChunkedImage(dc, dataUrl, name) {
+        const CHUNK_SIZE = 16384; // 16 KB safe WebRTC DataChannel chunk size
+        const transferId = this.generateId(8);
+        const totalChunks = Math.ceil(dataUrl.length / CHUNK_SIZE);
+
+        dc.send(JSON.stringify({
+          type: "image-start",
+          transferId,
+          totalChunks,
+          name,
+          timestamp: Date.now()
+        }));
+
+        for (let i = 0; i < totalChunks; i++) {
+          const chunk = dataUrl.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE);
+          dc.send(JSON.stringify({
+            type: "image-chunk",
+            transferId,
+            index: i,
+            chunk
+          }));
+        }
+
+        dc.send(JSON.stringify({
+          type: "image-end",
+          transferId
+        }));
+      }
+
+      // Canvas Freehand Annotation & Drag/Drop/Paste
+      setupCanvasInteractions() {
+        const getCoords = (e) => {
+          const rect = this.canvas.getBoundingClientRect();
+          const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+          const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+          return {
+            x: ((clientX - rect.left) / rect.width) * this.canvas.width,
+            y: ((clientY - rect.top) / rect.height) * this.canvas.height
+          };
+        };
+
+        const startDraw = (e) => {
+          this.isDrawing = true;
+          this.currentStroke = { color: this.brushColor, points: [getCoords(e)] };
+          this.strokes.push(this.currentStroke);
+        };
+
+        const moveDraw = (e) => {
+          if (!this.isDrawing || !this.currentStroke) return;
+          if (e.touches) e.preventDefault();
+          this.currentStroke.points.push(getCoords(e));
+        };
+
+        const endDraw = () => {
+          if (!this.isDrawing) return;
+          this.isDrawing = false;
+          this.currentStroke = null;
+        };
+
+        this.canvas.addEventListener("mousedown", startDraw);
+        this.canvas.addEventListener("mousemove", moveDraw);
+        window.addEventListener("mouseup", endDraw);
+
+        this.canvas.addEventListener("touchstart", startDraw, { passive: false });
+        this.canvas.addEventListener("touchmove", moveDraw, { passive: false });
+        window.addEventListener("touchend", endDraw);
+      }
+
+      setBrushColor(hex) {
+        this.brushColor = hex;
+      }
+
+      clearAnnotations() {
+        this.strokes = [];
+      }
+
+      updateBannerText(val) {
+        this.bannerText = val;
+      }
+
+      setupDragDropAndPaste() {
+        const dz = document.getElementById("image-dropzone");
+        if (dz) {
+          dz.addEventListener("dragover", (e) => {
+            e.preventDefault();
+            dz.classList.add("border-indigo-500", "bg-indigo-500/10");
+          });
+          dz.addEventListener("dragleave", () => {
+            dz.classList.remove("border-indigo-500", "bg-indigo-500/10");
+          });
+          dz.addEventListener("drop", (e) => {
+            e.preventDefault();
+            dz.classList.remove("border-indigo-500", "bg-indigo-500/10");
+            if (e.dataTransfer?.files) {
+              this.handleImageFiles(e.dataTransfer.files);
+            }
+          });
+        }
+
+        // Global Ctrl+V clipboard image paste for Streamer
+        window.addEventListener("paste", (e) => {
+          if (this.role !== "streamer") return;
+          const items = e.clipboardData?.items;
+          if (!items) return;
+          const files = [];
+          for (const item of items) {
+            if (item.type.startsWith("image/")) {
+              const file = item.getAsFile();
+              if (file) files.push(file);
+            }
+          }
+          if (files.length > 0) {
+            this.handleImageFiles(files);
+            this.toast("Pasted image from clipboard & broadcasting!", "success");
+          }
+        });
+      }
+
+      async endBroadcast() {
+        this.log("Ending broadcast and cleaning up Firebase room...", "signal");
+        if (this.renderLoopId) cancelAnimationFrame(this.renderLoopId);
+        if (this.mediaStream) {
+          this.mediaStream.getTracks().forEach((t) => t.stop());
+          this.mediaStream = null;
+        }
+        this.peerConnections.forEach((_, viewerId) => this.removePeerConnection(viewerId));
+
+        if (this.roomId) {
+          await remove(ref(db, `streams/${this.roomId}`)).catch(() => {});
+        }
+        window.location.href = window.location.pathname;
+      }
+
+      // =======================================================================
+      // 4. VIEWER (RECEIVER) LOGIC & WEBRTC P2P CONNECTION
+      // =======================================================================
+      async joinAsViewer() {
+        const rawRoom = document.getElementById("room-id-input").value.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "");
+        if (!rawRoom) {
+          this.toast("Please enter a valid Room ID to watch.", "error");
+          return;
+        }
+        this.roomId = rawRoom;
+        this.displayName = document.getElementById("display-name-input").value.trim() || `Viewer-${this.peerId.slice(0, 4)}`;
+        this.role = "viewer";
+
+        this.log(`Checking room "${this.roomId}" on Firebase RTDB...`, "signal");
+
+        try {
+          const metaSnap = await get(ref(db, `streams/${this.roomId}/meta`));
+          if (!metaSnap.exists() || !metaSnap.val().active) {
+            this.toast(`Room "${this.roomId}" is not currently live. Check the Room ID or start a broadcast!`, "error");
+            this.log(`Room "${this.roomId}" not found or inactive.`, "error");
+            return;
+          }
+
+          // Switch UI to Viewer
+          document.getElementById("landing-view").classList.add("hidden");
+          document.getElementById("streamer-view").classList.add("hidden");
+          document.getElementById("viewer-view").classList.remove("hidden");
+
+          document.getElementById("header-room-badge").classList.remove("hidden");
+          document.getElementById("header-room-badge").classList.add("flex");
+          document.getElementById("header-room-code").textContent = this.roomId;
+          document.getElementById("viewer-room-display").textContent = this.roomId;
+
+          await this.establishViewerWebRTC();
+          lucide.createIcons();
+        } catch (err) {
+          this.handleFirebaseError(err, "Joining stream room");
+        }
+      }
+
+      async establishViewerWebRTC() {
+        const pc = new RTCPeerConnection(RTC_CONFIG);
+        this.viewerPc = pc;
+
+        // Receive live MediaStream video track from Streamer
+        pc.ontrack = (event) => {
+          this.log("Received remote MediaStream track from Streamer!", "success");
+          const remoteVideo = document.getElementById("viewer-remote-video");
+          if (remoteVideo && event.streams && event.streams[0]) {
+            remoteVideo.srcObject = event.streams[0];
+            document.getElementById("viewer-waiting-overlay").classList.add("hidden");
+            this.updateViewerConnectionBadge("LIVE P2P CONNECTED", "emerald");
+          }
+        };
+
+        // Receive P2P DataChannel created by Streamer
+        pc.ondatachannel = (event) => {
+          const dc = event.channel;
+          this.viewerDc = dc;
+          this.setupViewerDataChannel(dc);
+        };
+
+        // Send Viewer ICE candidates to Firebase RTDB
+        const viewerIceRef = ref(db, `streams/${this.roomId}/signaling/${this.peerId}/viewerCandidates`);
+        pc.onicecandidate = (event) => {
+          if (event.candidate) {
+            push(viewerIceRef, event.candidate.toJSON()).catch(() => {});
+          }
+        };
+
+        pc.oniceconnectionstatechange = () => {
+          const state = pc.iceConnectionState;
+          const iceEl = document.getElementById("viewer-ice-state");
+          if (iceEl) iceEl.textContent = state;
+          this.log(`Viewer ICE state: ${state}`, state === "connected" ? "success" : "info");
+
+          if (state === "connected" || state === "completed") {
+            document.getElementById("viewer-waiting-overlay").classList.add("hidden");
+            this.updateViewerConnectionBadge("LIVE P2P CONNECTED", "emerald");
+          } else if (state === "disconnected" || state === "failed") {
+            this.updateViewerConnectionBadge("STREAM DISCONNECTED", "rose");
+          }
+        };
+
+        // Register presence in /streams/{roomId}/viewers/{peerId}
+        const viewerPresenceRef = ref(db, `streams/${this.roomId}/viewers/${this.peerId}`);
+        const viewerSignalingRef = ref(db, `streams/${this.roomId}/signaling/${this.peerId}`);
+        onDisconnect(viewerPresenceRef).remove();
+        onDisconnect(viewerSignalingRef).remove();
+
+        await set(viewerPresenceRef, {
+          name: this.displayName,
+          joinedAt: serverTimestamp()
+        });
+        this.log("Registered viewer presence in RTDB; awaiting SDP Offer from host...", "signal");
+
+        // Listen for Streamer's SDP Offer
+        const offerRef = ref(db, `streams/${this.roomId}/signaling/${this.peerId}/offer`);
+        onValue(offerRef, async (snap) => {
+          const offer = snap.val();
+          if (offer && pc.signalingState === "stable") {
+            this.log("Received SDP Offer from Streamer. Generating Answer...", "signal");
+            await pc.setRemoteDescription(new RTCSessionDescription(offer));
+            const answer = await pc.createAnswer();
+            await pc.setLocalDescription(answer);
+
+            await set(ref(db, `streams/${this.roomId}/signaling/${this.peerId}/answer`), {
+              type: answer.type,
+              sdp: answer.sdp
+            });
+            this.log("Sent SDP Answer to Streamer via Firebase RTDB.", "signal");
+          }
+        });
+
+        // Listen for Streamer's ICE Candidates
+        const hostIceRef = ref(db, `streams/${this.roomId}/signaling/${this.peerId}/hostCandidates`);
+        onChildAdded(hostIceRef, async (snap) => {
+          const candidate = snap.val();
+          if (candidate) {
+            try {
+              await pc.addIceCandidate(new RTCIceCandidate(candidate));
+            } catch (e) {
+              // Ignore benign ICE race conditions
+            }
+          }
+        });
+
+        // Watch if room ends
+        onValue(ref(db, `streams/${this.roomId}/meta`), (snap) => {
+          if (!snap.exists() || !snap.val().active) {
+            this.toast("The broadcaster has ended the live stream.", "info");
+            this.updateViewerConnectionBadge("STREAM ENDED", "rose");
+          }
+        });
+      }
+
+      setupViewerDataChannel(dc) {
+        const dcStateEl = document.getElementById("viewer-dc-state");
+
+        dc.onopen = () => {
+          this.log("Viewer DataChannel OPEN! Ready for HD P2P images & chat.", "success");
+          if (dcStateEl) {
+            dcStateEl.textContent = "open";
+            dcStateEl.className = "font-mono font-semibold text-emerald-400 mt-0.5";
+          }
+          document.getElementById("viewer-waiting-overlay").classList.add("hidden");
+        };
+
+        dc.onclose = () => {
+          if (dcStateEl) {
+            dcStateEl.textContent = "closed";
+            dcStateEl.className = "font-mono font-semibold text-rose-400 mt-0.5";
+          }
+        };
+
+        dc.onmessage = (event) => {
+          try {
+            const msg = JSON.parse(event.data);
+
+            // Reassemble chunked HD image sent by Streamer
+            if (msg.type === "image-start") {
+              this.incomingChunks.set(msg.transferId, {
+                total: msg.totalChunks,
+                name: msg.name || "Live Image",
+                chunks: new Array(msg.totalChunks)
+              });
+            } else if (msg.type === "image-chunk") {
+              const entry = this.incomingChunks.get(msg.transferId);
+              if (entry) {
+                entry.chunks[msg.index] = msg.chunk;
+              }
+            } else if (msg.type === "image-end") {
+              const entry = this.incomingChunks.get(msg.transferId);
+              if (entry) {
+                const fullDataUrl = entry.chunks.join("");
+                this.incomingChunks.delete(msg.transferId);
+                this.onViewerReceivedHDImage(fullDataUrl, entry.name);
+              }
+            } else if (msg.type === "chat") {
+              this.appendChatMessage("viewer", msg.sender, msg.text, false);
+            } else if (msg.type === "reaction") {
+              this.spawnFloatingEmoji("viewer-reactions-layer", msg.emoji);
+            }
+          } catch (e) {
+            console.warn("Viewer DC parse error", e);
+          }
+        };
+      }
+
+      onViewerReceivedHDImage(dataUrl, name) {
+        this.latestViewerImageUrl = dataUrl;
+        this.receivedImages.unshift({ dataUrl, name, time: new Date().toLocaleTimeString() });
+        if (this.receivedImages.length > 18) this.receivedImages.pop();
+
+        const hdImgEl = document.getElementById("viewer-hd-image");
+        if (hdImgEl) hdImgEl.src = dataUrl;
+
+        const readyDot = document.getElementById("hd-image-ready-dot");
+        if (readyDot) readyDot.classList.remove("hidden");
+
+        const counterEl = document.getElementById("viewer-img-counter");
+        if (counterEl) counterEl.textContent = `${this.receivedImages.length} received`;
+
+        // Render gallery strip
+        const galleryPanel = document.getElementById("viewer-gallery-panel");
+        const galleryGrid = document.getElementById("viewer-received-grid");
+        const receivedCount = document.getElementById("viewer-received-count");
+
+        if (galleryPanel && galleryGrid) {
+          galleryPanel.classList.remove("hidden");
+          if (receivedCount) receivedCount.textContent = `${this.receivedImages.length} image(s)`;
+          galleryGrid.innerHTML = this.receivedImages.map((img, i) => `
+            <button
+              type="button"
+              onclick="window.app.previewReceivedImage(${i})"
+              class="aspect-video rounded-lg overflow-hidden border border-zinc-700 hover:border-indigo-500 bg-zinc-950 transition"
+            >
+              <img src="${img.dataUrl}" alt="${this.escapeHtml(img.name)}" class="w-full h-full object-cover" />
+            </button>
+          `).join("");
+        }
+
+        this.log(`Received HD P2P Image: "${name}"`, "success");
+        this.toast(`New HD image received from streamer!`, "success");
+      }
+
+      previewReceivedImage(index) {
+        const item = this.receivedImages[index];
+        if (!item) return;
+        this.latestViewerImageUrl = item.dataUrl;
+        document.getElementById("viewer-hd-image").src = item.dataUrl;
+        this.setViewerDisplayMode("hd");
+      }
+
+      setViewerDisplayMode(mode) {
+        this.viewerDisplayMode = mode;
+        const hdImgEl = document.getElementById("viewer-hd-image");
+        const streamBtn = document.getElementById("viewer-mode-stream-btn");
+        const hdBtn = document.getElementById("viewer-mode-hd-btn");
+        const badge = document.getElementById("viewer-feed-badge");
+
+        if (mode === "hd" && this.latestViewerImageUrl) {
+          hdImgEl.classList.remove("hidden");
+          streamBtn.className = "px-3 py-1.5 rounded-lg text-xs font-semibold bg-zinc-800 text-zinc-300 hover:bg-zinc-700 transition";
+          hdBtn.className = "px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white transition flex items-center gap-1.5";
+          badge.textContent = "HD P2P SNAPSHOT";
+        } else {
+          hdImgEl.classList.add("hidden");
+          streamBtn.className = "px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white transition";
+          hdBtn.className = "px-3 py-1.5 rounded-lg text-xs font-semibold bg-zinc-800 text-zinc-300 hover:bg-zinc-700 transition flex items-center gap-1.5";
+          badge.textContent = "LIVE P2P VIDEO FEED";
+        }
+      }
+
+      downloadCurrentViewerImage() {
+        let downloadUrl = this.latestViewerImageUrl;
+
+        // If no DataChannel snapshot yet, capture current video frame
+        if (!downloadUrl) {
+          const video = document.getElementById("viewer-remote-video");
+          if (video && video.videoWidth > 0) {
+            const c = document.createElement("canvas");
+            c.width = video.videoWidth;
+            c.height = video.videoHeight;
+            c.getContext("2d").drawImage(video, 0, 0);
+            downloadUrl = c.toDataURL("image/png");
+          }
+        }
+
+        if (!downloadUrl) {
+          this.toast("No image or video frame available to save yet.", "error");
+          return;
+        }
+
+        const a = document.createElement("a");
+        a.href = downloadUrl;
+        a.download = `pulsecast-${this.roomId}-${Date.now()}.png`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        this.toast("Saved image to your device!", "success");
+      }
+
+      updateViewerConnectionBadge(text, color) {
+        const pill = document.getElementById("viewer-status-pill");
+        const label = document.getElementById("viewer-status-text");
+        if (!pill || !label) return;
+        label.textContent = text;
+        if (color === "emerald") {
+          pill.className = "inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-bold";
+        } else if (color === "rose") {
+          pill.className = "inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs font-bold";
+        }
+      }
+
+      async leaveStream() {
+        try { this.viewerDc?.close(); } catch {}
+        try { this.viewerPc?.close(); } catch {}
+        if (this.roomId) {
+          await remove(ref(db, `streams/${this.roomId}/viewers/${this.peerId}`)).catch(() => {});
+          await remove(ref(db, `streams/${this.roomId}/signaling/${this.peerId}`)).catch(() => {});
+        }
+        window.location.href = window.location.pathname;
+      }
+
+      // =======================================================================
+      // 5. P2P CHAT & FLOATING EMOJI REACTIONS
+      // =======================================================================
+      sendChatMessage(event, roleContext) {
+        event.preventDefault();
+        const inputId = roleContext === "streamer" ? "streamer-chat-input" : "viewer-chat-input";
+        const input = document.getElementById(inputId);
+        const text = input.value.trim();
+        if (!text) return;
+
+        const payload = {
+          type: "chat",
+          sender: this.displayName,
+          text
+        };
+
+        this.appendChatMessage(roleContext, this.displayName, text, true);
+
+        if (roleContext === "streamer") {
+          this.broadcastDataChannelMessage(payload);
+        } else if (this.viewerDc && this.viewerDc.readyState === "open") {
+          this.viewerDc.send(JSON.stringify(payload));
+        }
+
+        input.value = "";
+      }
+
+      broadcastDataChannelMessage(payload, excludeViewerId = null) {
+        const serialized = JSON.stringify(payload);
+        this.peerConnections.forEach((peer, vid) => {
+          if (vid !== excludeViewerId && peer.dc && peer.dc.readyState === "open") {
+            peer.dc.send(serialized);
+          }
+        });
+      }
+
+      appendChatMessage(roleContext, sender, text, isSelf) {
+        const containerId = roleContext === "streamer" ? "streamer-chat-messages" : "viewer-chat-messages";
+        const container = document.getElementById(containerId);
+        if (!container) return;
+
+        const row = document.createElement("div");
+        row.className = `flex flex-col ${isSelf ? "items-end" : "items-start"}`;
+        row.innerHTML = `
+          <span class="text-[10px] text-zinc-500 mb-0.5 px-1">${this.escapeHtml(sender)}</span>
+          <div class="px-3 py-1.5 rounded-2xl text-xs max-w-[85%] break-words ${
+            isSelf
+              ? "bg-indigo-600 text-white rounded-br-sm"
+              : "bg-zinc-800 text-zinc-100 rounded-bl-sm"
+          }">
+            ${this.escapeHtml(text)}
+          </div>
+        `;
+        container.appendChild(row);
+        container.scrollTop = container.scrollHeight;
+      }
+
+      sendReaction(emoji) {
+        this.spawnFloatingEmoji("viewer-reactions-layer", emoji);
+        if (this.viewerDc && this.viewerDc.readyState === "open") {
+          this.viewerDc.send(JSON.stringify({ type: "reaction", emoji }));
+        }
+      }
+
+      spawnFloatingEmoji(layerId, emoji) {
+        const layer = document.getElementById(layerId);
+        if (!layer) return;
+        const el = document.createElement("div");
+        el.textContent = emoji;
+        el.className = "absolute bottom-6 text-2xl sm:text-3xl animate-float-up select-none";
+        el.style.left = `${15 + Math.random() * 70}%`;
+        layer.appendChild(el);
+        setTimeout(() => el.remove(), 2200);
+      }
+    }
+
+    // Boot application
+    window.app = new PulseCastApp();
+  </script>
+</body>
+</html>
