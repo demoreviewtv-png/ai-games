@@ -1,56 +1,73 @@
 <!DOCTYPE html>
-<html lang="en" class="dark">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GM Studio — Fast MIDI Maker</title>
+  <title>GM Studio — Minimalist MIDI Maker</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
   <style>
+    * { box-sizing: border-box; }
     body {
-      font-family: system-ui, -apple-system, sans-serif;
-      background-color: #0f1115;
-      color: #e2e8f0;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #fafafa;
+      color: #18181b;
       margin: 0;
       user-select: none;
+      -webkit-font-smoothing: antialiased;
     }
-    canvas {
-      display: block;
-      cursor: crosshair;
-    }
+    .mono { font-family: 'JetBrains Mono', monospace; }
+    canvas { display: block; cursor: crosshair; }
+    input[type="range"] { height: 3px; }
+    ::-webkit-scrollbar { height: 6px; width: 6px; }
+    ::-webkit-scrollbar-track { background: #f4f4f5; }
+    ::-webkit-scrollbar-thumb { background: #d4d4d8; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #a1a1aa; }
   </style>
 </head>
 <body class="min-h-screen flex flex-col">
 
-  <!-- TOP BAR -->
-  <header class="sticky top-0 z-30 bg-[#151821] border-b border-slate-800 px-4 py-2.5">
-    <div class="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-2">
-      <div class="flex items-center gap-2">
-        <span class="font-bold text-white text-base">GM Studio</span>
-        <span class="text-xs px-2 py-0.5 rounded bg-blue-600/20 text-blue-400 border border-blue-500/30">Lite & Fast</span>
-      </div>
-
-      <!-- Transport -->
+  <!-- MINIMALIST SINGLE-BAR HEADER -->
+  <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-zinc-200 px-3 sm:px-5 py-2">
+    <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
+      
+      <!-- Brand + Transport -->
       <div class="flex flex-wrap items-center gap-2">
-        <button id="btn-play" class="px-3.5 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold">Play</button>
-        <button id="btn-stop" class="px-3 py-1.5 rounded bg-slate-700 hover:bg-slate-600 text-white text-xs font-semibold">Stop</button>
+        <div class="flex items-center gap-1.5 mr-1">
+          <span class="w-2 h-2 rounded-full bg-zinc-900"></span>
+          <span class="font-semibold text-sm tracking-tight text-zinc-900">GM Studio</span>
+        </div>
 
-        <label class="text-xs text-slate-400 flex items-center gap-1 ml-1">
-          BPM
-          <input id="input-bpm" type="number" min="40" max="240" value="120" class="w-14 bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-white text-xs text-center" />
+        <div class="flex items-center border border-zinc-200 rounded-md overflow-hidden bg-zinc-50">
+          <button id="btn-play" class="px-3 py-1.5 text-xs font-medium bg-zinc-900 text-white hover:bg-zinc-800 transition-colors">Play</button>
+          <button id="btn-stop" class="px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-200/70 border-l border-zinc-200 transition-colors">Stop</button>
+        </div>
+
+        <!-- BPM -->
+        <label class="flex items-center gap-1 text-[11px] text-zinc-500 border border-zinc-200 rounded-md px-2 py-1 bg-white">
+          <span>BPM</span>
+          <input id="input-bpm" type="number" min="40" max="240" value="120" class="w-10 mono text-xs text-zinc-900 font-medium text-center focus:outline-none bg-transparent" />
         </label>
 
-        <label class="text-xs text-slate-400 flex items-center gap-1">
-          Bars
-          <select id="select-bars" class="bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-white text-xs">
-            <option value="2">2</option>
-            <option value="4" selected>4</option>
-            <option value="8">8</option>
+        <!-- Bars (4 to 128) -->
+        <div class="flex items-center border border-zinc-200 rounded-md bg-white overflow-hidden">
+          <button id="btn-bars-minus" title="Remove 4 Bars" class="px-2 py-1 text-[11px] mono text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900">-4</button>
+          <select id="select-bars" class="text-xs text-zinc-800 font-medium px-1.5 py-1 bg-transparent border-x border-zinc-200 focus:outline-none">
+            <option value="4">4 Bars</option>
+            <option value="8" selected>8 Bars</option>
+            <option value="16">16 Bars</option>
+            <option value="32">32 Bars</option>
+            <option value="64">64 Bars</option>
+            <option value="128">128 Bars</option>
           </select>
-        </label>
+          <button id="btn-bars-plus" title="Add 4 Bars" class="px-2 py-1 text-[11px] mono text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900">+4</button>
+        </div>
 
-        <label class="text-xs text-slate-400 flex items-center gap-1">
-          Grid
-          <select id="select-grid" class="bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-white text-xs">
+        <!-- Snap Grid -->
+        <label class="flex items-center gap-1 text-[11px] text-zinc-500 border border-zinc-200 rounded-md px-2 py-1 bg-white">
+          <span>Snap</span>
+          <select id="select-grid" class="mono text-xs text-zinc-900 font-medium bg-transparent focus:outline-none">
             <option value="4">1/4</option>
             <option value="8">1/8</option>
             <option value="16" selected>1/16</option>
@@ -58,154 +75,367 @@
         </label>
       </div>
 
-      <!-- Actions -->
-      <div class="flex items-center gap-2">
-        <button id="btn-demo" class="px-2.5 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 border border-slate-700">Demo</button>
-        <button id="btn-clear" class="px-2.5 py-1.5 rounded bg-slate-800 hover:bg-rose-900/50 text-xs text-slate-200 border border-slate-700">Clear</button>
-        <button id="btn-export" class="px-3 py-1.5 rounded bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold">Export .MID</button>
+      <!-- 20 Demo Songs + Export -->
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="flex items-center border border-zinc-200 rounded-md bg-white px-2 py-1 gap-1.5">
+          <span class="text-[11px] text-zinc-400">Song</span>
+          <select id="select-demo" class="text-xs font-medium text-zinc-800 bg-transparent focus:outline-none max-w-[165px] sm:max-w-[200px]"></select>
+        </div>
+
+        <button id="btn-clear" class="px-2.5 py-1.5 rounded-md border border-zinc-200 bg-white hover:bg-zinc-100 text-xs text-zinc-600 transition-colors">Clear</button>
+        <button id="btn-export" class="px-3 py-1.5 rounded-md bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-medium transition-colors">Export .MID</button>
       </div>
     </div>
   </header>
 
-  <!-- ADD INSTRUMENT LINE BAR -->
-  <section class="bg-[#181c26] border-b border-slate-800 px-4 py-2">
-    <div class="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-2">
+  <!-- COMPACT ADD-LINE BAR -->
+  <section class="bg-zinc-50 border-b border-zinc-200 px-3 sm:px-5 py-1.5">
+    <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
       <div class="flex flex-wrap items-center gap-2">
-        <span class="text-xs text-slate-400 font-medium">Add Line (Max 2× per instrument):</span>
-        <select id="new-instrument" class="bg-slate-900 border border-slate-700 rounded px-2.5 py-1 text-xs text-white max-w-xs"></select>
-        <button id="btn-add" class="px-3 py-1 rounded bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold">+ Add Line</button>
+        <select id="new-instrument" class="bg-white border border-zinc-200 rounded-md px-2.5 py-1 text-xs text-zinc-800 focus:outline-none max-w-[240px]"></select>
+        <button id="btn-add" class="px-2.5 py-1 rounded-md border border-zinc-300 bg-white hover:bg-zinc-100 text-zinc-900 text-xs font-medium transition-colors">+ Add Line</button>
+        <span class="text-[11px] text-zinc-400 hidden sm:inline">Max 2 lines per GM instrument</span>
       </div>
-      <div id="status-msg" class="text-xs text-slate-400">Click grid to add/delete notes. Drag right edge of note to resize.</div>
+      <div id="status-msg" class="text-[11px] mono text-zinc-500">Ready</div>
     </div>
   </section>
 
-  <!-- TRACKS CONTAINER -->
-  <main id="tracks-container" class="flex-1 max-w-6xl w-full mx-auto p-4 space-y-4"></main>
+  <!-- TRACKS WORKSPACE -->
+  <main id="tracks-container" class="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-5 space-y-3"></main>
 
   <script>
     // =========================================================================
-    // 1. DEFAULT GENERAL MIDI INSTRUMENTS (Max 2 per instrument)
+    // 1. DEFAULT GENERAL MIDI INSTRUMENTS (Strict Max 2 per Instrument)
     // =========================================================================
+    const MAX_PER_INST = 2;
+
     const GM_INSTRUMENTS = [
-      { id: 0, program: 0, name: "Acoustic Grand Piano", wave: "triangle", decay: 0.45 },
-      { id: 1, program: 4, name: "Electric Piano", wave: "sine", decay: 0.5 },
-      { id: 2, program: 6, name: "Harpsichord", wave: "sawtooth", decay: 0.28 },
-      { id: 3, program: 11, name: "Vibraphone", wave: "sine", decay: 0.6 },
-      { id: 4, program: 12, name: "Marimba", wave: "sine", decay: 0.25 },
-      { id: 5, program: 16, name: "Drawbar Organ", wave: "sine", decay: 0.12, sustain: true },
-      { id: 6, program: 24, name: "Acoustic Guitar (Nylon)", wave: "triangle", decay: 0.4 },
-      { id: 7, program: 27, name: "Electric Guitar (Clean)", wave: "triangle", decay: 0.45 },
-      { id: 8, program: 29, name: "Overdriven Guitar", wave: "sawtooth", decay: 0.4, sustain: true },
-      { id: 9, program: 32, name: "Acoustic Bass", wave: "triangle", decay: 0.35 },
-      { id: 10, program: 33, name: "Electric Bass (Finger)", wave: "triangle", decay: 0.35 },
-      { id: 11, program: 38, name: "Synth Bass 1", wave: "sawtooth", decay: 0.3 },
-      { id: 12, program: 40, name: "Violin", wave: "sawtooth", decay: 0.25, sustain: true },
-      { id: 13, program: 48, name: "String Ensemble", wave: "sawtooth", decay: 0.3, sustain: true },
-      { id: 14, program: 56, name: "Trumpet", wave: "sawtooth", decay: 0.2, sustain: true },
-      { id: 15, program: 65, name: "Alto Sax", wave: "sawtooth", decay: 0.22, sustain: true },
-      { id: 16, program: 73, name: "Flute", wave: "sine", decay: 0.2, sustain: true },
-      { id: 17, program: 80, name: "Lead 1 (Square)", wave: "square", decay: 0.2, sustain: true },
-      { id: 18, program: 81, name: "Lead 2 (Sawtooth)", wave: "sawtooth", decay: 0.2, sustain: true },
-      { id: 19, program: 89, name: "Warm Pad", wave: "triangle", decay: 0.45, sustain: true },
-      { id: 128, program: 0, isDrum: true, name: "GM Drum Kit (Ch 10)" }
+      { id: 0,   program: 0,  name: "Acoustic Grand Piano",    wave: "triangle", decay: 0.45 },
+      { id: 1,   program: 4,  name: "Electric Piano 1",        wave: "sine",     decay: 0.50 },
+      { id: 2,   program: 6,  name: "Harpsichord",             wave: "sawtooth", decay: 0.25 },
+      { id: 3,   program: 11, name: "Vibraphone",              wave: "sine",     decay: 0.60 },
+      { id: 4,   program: 12, name: "Marimba",                 wave: "sine",     decay: 0.24 },
+      { id: 5,   program: 16, name: "Drawbar Organ",           wave: "sine",     decay: 0.14, sustain: true },
+      { id: 6,   program: 19, name: "Church Organ",            wave: "sawtooth", decay: 0.22, sustain: true },
+      { id: 7,   program: 24, name: "Acoustic Guitar (Nylon)", wave: "triangle", decay: 0.38 },
+      { id: 8,   program: 27, name: "Electric Guitar (Clean)", wave: "triangle", decay: 0.42 },
+      { id: 9,   program: 29, name: "Overdriven Guitar",       wave: "sawtooth", decay: 0.38, sustain: true },
+      { id: 10,  program: 32, name: "Acoustic Bass",           wave: "triangle", decay: 0.34 },
+      { id: 11,  program: 33, name: "Electric Bass (Finger)",  wave: "triangle", decay: 0.32 },
+      { id: 12,  program: 38, name: "Synth Bass 1",            wave: "sawtooth", decay: 0.28 },
+      { id: 13,  program: 40, name: "Violin",                  wave: "sawtooth", decay: 0.24, sustain: true },
+      { id: 14,  program: 48, name: "String Ensemble 1",       wave: "sawtooth", decay: 0.32, sustain: true },
+      { id: 15,  program: 56, name: "Trumpet",                 wave: "sawtooth", decay: 0.20, sustain: true },
+      { id: 16,  program: 60, name: "French Horn",             wave: "sawtooth", decay: 0.25, sustain: true },
+      { id: 17,  program: 65, name: "Alto Sax",                wave: "sawtooth", decay: 0.22, sustain: true },
+      { id: 18,  program: 71, name: "Clarinet",                wave: "square",   decay: 0.22, sustain: true },
+      { id: 19,  program: 73, name: "Flute",                   wave: "sine",     decay: 0.20, sustain: true },
+      { id: 20,  program: 80, name: "Lead 1 (Square)",         wave: "square",   decay: 0.20, sustain: true },
+      { id: 21,  program: 81, name: "Lead 2 (Sawtooth)",       wave: "sawtooth", decay: 0.20, sustain: true },
+      { id: 22,  program: 89, name: "Pad 2 (Warm)",            wave: "triangle", decay: 0.45, sustain: true },
+      { id: 23,  program: 91, name: "Pad 4 (Choir)",           wave: "sine",     decay: 0.45, sustain: true },
+      { id: 128, program: 0,  name: "GM Drum Kit (Ch 10)",     isDrum: true }
     ];
 
     const DRUM_ROWS = [
       { pitch: 49, label: "Crash" },
-      { pitch: 46, label: "Open Hat" },
-      { pitch: 42, label: "Closed Hat" },
-      { pitch: 48, label: "Hi Tom" },
-      { pitch: 45, label: "Mid Tom" },
+      { pitch: 46, label: "Open HH" },
+      { pitch: 42, label: "Closed HH" },
+      { pitch: 39, label: "Clap" },
       { pitch: 38, label: "Snare" },
       { pitch: 36, label: "Kick" }
     ];
 
-    // Melodic pitches C3 (48) to C5 (72) -> 25 clean rows for zero-lag editing
+    // 2 full octaves C4 (60) to B5 (83) descending for canvas rows
     const MELODIC_PITCHES = [];
-    for (let p = 72; p >= 48; p--) MELODIC_PITCHES.push(p);
+    for (let p = 83; p >= 60; p--) MELODIC_PITCHES.push(p);
 
     const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
-    const COLORS = ["#3b82f6", "#10b981", "#f59e0b", "#a855f7", "#f43f5e", "#06b6d4"];
-    const MAX_PER_INST = 2;
-
     function pitchName(p) {
       return NOTE_NAMES[p % 12] + (Math.floor(p / 12) - 1);
     }
 
+    // Muted, refined minimalist track accent colors
+    const COLORS = ["#18181b", "#2563eb", "#059669", "#d97706", "#7c3aed", "#dc2626", "#0891b2", "#4f46e5"];
+
     // =========================================================================
-    // 2. ULTRA-LIGHTWEIGHT WEB AUDIO SYNTH
+    // 2. LIGHTWEIGHT WEB AUDIO SYNTHESIZER (Zero-Lag Envelope Engine)
     // =========================================================================
     let audioCtx = null;
-    let noiseBuf = null;
+    let noiseBuffer = null;
 
     function initAudio() {
       if (!audioCtx) {
-        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const AC = window.AudioContext || window.webkitAudioContext;
+        audioCtx = new AC();
         const len = audioCtx.sampleRate * 0.5;
-        noiseBuf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
-        const d = noiseBuf.getChannelData(0);
-        for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+        noiseBuffer = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+        const data = noiseBuffer.getChannelData(0);
+        for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
       }
       if (audioCtx.state === "suspended") audioCtx.resume();
     }
 
-    function playSound(inst, pitch, durSec = 0.25, vol = 0.8, startTime = null) {
-      initAudio();
-      const t = startTime ?? audioCtx.currentTime;
-      const gainVal = vol * 0.25;
-      if (gainVal <= 0.001) return;
+    function playDrum(pitch, vol, when) {
+      const t = when || audioCtx.currentTime;
+      if (pitch === 36) {
+        // Kick
+        const osc = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(135, t);
+        osc.frequency.exponentialRampToValueAtTime(36, t + 0.12);
+        g.gain.setValueAtTime(vol * 0.75, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+        osc.connect(g).connect(audioCtx.destination);
+        osc.start(t);
+        osc.stop(t + 0.17);
+      } else if (pitch === 38 || pitch === 39) {
+        // Snare / Clap
+        const src = audioCtx.createBufferSource();
+        src.buffer = noiseBuffer;
+        const filter = audioCtx.createBiquadFilter();
+        filter.type = "highpass";
+        filter.frequency.value = pitch === 39 ? 1100 : 750;
+        const g = audioCtx.createGain();
+        g.gain.setValueAtTime(vol * 0.42, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+        src.connect(filter).connect(g).connect(audioCtx.destination);
+        src.start(t);
+        src.stop(t + 0.15);
+      } else {
+        // Hats / Crash
+        const src = audioCtx.createBufferSource();
+        src.buffer = noiseBuffer;
+        const filter = audioCtx.createBiquadFilter();
+        filter.type = "highpass";
+        filter.frequency.value = pitch === 49 ? 4000 : 6500;
+        const g = audioCtx.createGain();
+        const dur = pitch === 49 ? 0.35 : (pitch === 46 ? 0.18 : 0.05);
+        g.gain.setValueAtTime(vol * 0.25, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+        src.connect(filter).connect(g).connect(audioCtx.destination);
+        src.start(t);
+        src.stop(t + dur + 0.01);
+      }
+    }
 
+    function playSound(inst, midiPitch, durSec, vol, when) {
+      initAudio();
+      const t = when || audioCtx.currentTime;
       if (inst.isDrum) {
-        if (pitch === 36) {
-          // Kick
-          const o = audioCtx.createOscillator();
-          const g = audioCtx.createGain();
-          o.frequency.setValueAtTime(135, t);
-          o.frequency.exponentialRampToValueAtTime(40, t + 0.12);
-          g.gain.setValueAtTime(gainVal * 1.8, t);
-          g.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
-          o.connect(g); g.connect(audioCtx.destination);
-          o.start(t); o.stop(t + 0.26);
-        } else if (pitch === 38) {
-          // Snare
-          const n = audioCtx.createBufferSource();
-          n.buffer = noiseBuf;
-          const g = audioCtx.createGain();
-          g.gain.setValueAtTime(gainVal * 1.3, t);
-          g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
-          n.connect(g); g.connect(audioCtx.destination);
-          n.start(t); n.stop(t + 0.19);
-        } else if (pitch === 42 || pitch === 46 || pitch === 49) {
-          // Hats & Crash
-          const dec = pitch === 49 ? 0.45 : (pitch === 46 ? 0.25 : 0.06);
-          const n = audioCtx.createBufferSource();
-          n.buffer = noiseBuf;
-          const f = audioCtx.createBiquadFilter();
-          f.type = "highpass";
-          f.frequency.setValueAtTime(6000, t);
-          const g = audioCtx.createGain();
-          g.gain.setValueAtTime(gainVal * 0.9, t);
-          g.gain.exponentialRampToValueAtTime(0.001, t + dec);
-          n.connect(f); f.connect(g); g.connect(audioCtx.destination);
-          n.start(t); n.stop(t + dec + 0.01);
-        } else {
-          // Toms
-          const o = audioCtx.createOscillator();
-          const g = audioCtx.createGain();
-          const f = pitch === 48 ? 165 : 115;
-          o.frequency.setValueAtTime(f, t);
-          o.frequency.exponentialRampToValueAtTime(f * 0.6, t + 0.15);
-          g.gain.setValueAtTime(gainVal * 1.3, t);
-          g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
-          o.connect(g); g.connect(audioCtx.destination);
-          o.start(t); o.stop(t + 0.19);
-        }
+        playDrum(midiPitch, vol, t);
         return;
       }
-
-      // Melodic note (single oscillator + lowpass filter for super fast CPU performance)
-      const freq = 440 * Math.pow(2, (pitch - 69) / 12);
+      const clamped = Math.max(24, Math.min(108, midiPitch));
+      const freq = 440 * Math.pow(2, (clamped - 69) / 12);
       const osc = audioCtx.createOscillator();
+      const filter = audioCtx.createBiquadFilter();
+      const g = audioCtx.createGain();
+
+      osc.type = inst.wave || "triangle";
+      osc.frequency.setValueAtTime(freq, t);
+
+      filter.type = "lowpass";
+      filter.frequency.setValueAtTime(Math.min(4800, freq * 5.5), t);
+
+      const peak = vol * 0.22;
+      const playDur = Math.max(0.08, durSec);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(peak, t + 0.012);
+
+      if (inst.sustain) {
+        g.gain.setValueAtTime(peak * 0.85, t + playDur * 0.75);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + playDur + 0.08);
+      } else {
+        g.gain.exponentialRampToValueAtTime(0.0001, t + Math.min(playDur + 0.25, inst.decay || 0.4));
+      }
+
+      osc.connect(filter).connect(g).connect(audioCtx.destination);
+      osc.start(t);
+      osc.stop(t + playDur + 0.3);
+    }
+
+    // =========================================================================
+    // 3. REAL BINARY STANDARD MIDI FILE (.MID) EXPORTER
+    // =========================================================================
+    function writeVarLen(val) {
+      const bytes = [val & 0x7f];
+      val >>= 7;
+      while (val > 0) {
+        bytes.unshift((val & 0x7f) | 0x80);
+        val >>= 7;
+      }
+      return bytes;
+    }
+
+    function exportMidiFile(tracks, bpm) {
+      const ppq = 480;
+      const ticksPerStep = ppq / 4; // 16th note = 120 ticks
+      const chunks = [];
+      let melodicCh = 0;
+
+      // Header chunk MThd (Format 1)
+      const activeTracks = tracks.filter(t => t.notes.length > 0);
+      const numTracks = activeTracks.length + 1;
+      chunks.push(new Uint8Array([
+        0x4d, 0x54, 0x68, 0x64, 0x00, 0x00, 0x00, 0x06,
+        0x00, 0x01,
+        (numTracks >> 8) & 0xff, numTracks & 0xff,
+        (ppq >> 8) & 0xff, ppq & 0xff
+      ]));
+
+      // Tempo track
+      const mpqn = Math.round(60000000 / bpm);
+      const tempoEvents = [
+        0x00, 0xff, 0x51, 0x03,
+        (mpqn >> 16) & 0xff, (mpqn >> 8) & 0xff, mpqn & 0xff,
+        0x00, 0xff, 0x2f, 0x00
+      ];
+      chunks.push(makeTrackChunk(tempoEvents));
+
+      // Instrument tracks
+      activeTracks.forEach(tr => {
+        const inst = GM_INSTRUMENTS.find(i => i.id === tr.instrumentId) || GM_INSTRUMENTS[0];
+        let ch = 0;
+        if (inst.isDrum) {
+          ch = 9; // GM Channel 10 (0-indexed 9)
+        } else {
+          ch = melodicCh++;
+          if (ch === 9) ch = melodicCh++; // skip drum channel
+          ch = ch % 16;
+        }
+
+        const events = [];
+        if (!inst.isDrum) {
+          events.push({ tick: 0, data: [0xc0 | ch, inst.program & 0x7f] });
+        }
+
+        const vel = Math.max(20, Math.min(127, Math.round(tr.volume * 115)));
+        tr.notes.forEach(n => {
+          const pitch = Math.max(0, Math.min(127, inst.isDrum ? n.pitch : n.pitch + tr.octave * 12));
+          const startTick = n.step * ticksPerStep;
+          const endTick = Math.max(startTick + 10, (n.step + n.dur) * ticksPerStep - 4);
+          events.push({ tick: startTick, data: [0x90 | ch, pitch, vel] });
+          events.push({ tick: endTick, data: [0x80 | ch, pitch, 0x00] });
+        });
+
+        events.sort((a, b) => a.tick - b.tick || a.data[0] - b.data[0]);
+
+        const raw = [];
+        let lastTick = 0;
+        events.forEach(ev => {
+          raw.push(...writeVarLen(ev.tick - lastTick), ...ev.data);
+          lastTick = ev.tick;
+        });
+        raw.push(0x00, 0xff, 0x2f, 0x00);
+        chunks.push(makeTrackChunk(raw));
+      });
+
+      const blob = new Blob(chunks, { type: "audio/midi" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      const songTitle = (document.getElementById("select-demo").selectedOptions[0]?.textContent || "gm-studio")
+        .toLowerCase().replace(/[^a-z0-9]+/g, "-");
+      a.download = `${songTitle}.mid`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setStatus(`Exported ${a.download}`);
+    }
+
+    function makeTrackChunk(bytes) {
+      const len = bytes.length;
+      const header = new Uint8Array([
+        0x4d, 0x54, 0x72, 0x6b,
+        (len >> 24) & 0xff, (len >> 16) & 0xff, (len >> 8) & 0xff, len & 0xff
+      ]);
+      const out = new Uint8Array(header.length + len);
+      out.set(header, 0);
+      out.set(bytes, header.length);
+      return out;
+    }
+
+    // =========================================================================
+    // 4. 20 BUILT-IN DEMO SONGS (Including "Ghost Train" & "Nothing Special")
+    // =========================================================================
+    function repeatBar(bars, fn) {
+      const out = [];
+      for (let b = 0; b < bars; b++) fn(b, b * 16, out);
+      return out;
+    }
+
+    const DEMO_SONGS = [
+      {
+        name: "1. Ghost Train",
+        bpm: 132,
+        bars: 8,
+        build: () => [
+          {
+            instId: 21, // Lead 2 (Sawtooth) - Haunted Whistle & Eerie Lead
+            name: "Ghost Whistle (1/2)",
+            octave: 0,
+            volume: 0.78,
+            notes: [
+              // Eerie minor train whistle call (D minor / Phrygian haunting motif)
+              { step: 0, dur: 6, pitch: 74 }, { step: 6, dur: 10, pitch: 77 },
+              { step: 24, dur: 8, pitch: 76 },
+              { step: 32, dur: 6, pitch: 74 }, { step: 38, dur: 6, pitch: 73 }, { step: 44, dur: 12, pitch: 69 },
+              // Second half haunting response
+              { step: 64, dur: 6, pitch: 77 }, { step: 70, dur: 10, pitch: 81 },
+              { step: 84, dur: 4, pitch: 80 }, { step: 88, dur: 8, pitch: 77 },
+              { step: 96, dur: 6, pitch: 76 }, { step: 102, dur: 6, pitch: 73 }, { step: 108, dur: 16, pitch: 74 }
+            ]
+          },
+          {
+            instId: 14, // String Ensemble 1 - Spectral Tremolo Chords
+            name: "Spectral Strings",
+            octave: 0,
+            volume: 0.65,
+            notes: repeatBar(8, (b, o, out) => {
+              const root = (b % 4 === 2) ? 65 : (b % 4 === 3 ? 64 : 62);
+              const fifth = root + 7;
+              out.push({ step: o, dur: 16, pitch: root }, { step: o, dur: 16, pitch: fifth });
+            })
+          },
+          {
+            instId: 12, // Synth Bass 1 - Relentless Chugging Locomotive Bass
+            name: "Locomotive Bass",
+            octave: -1,
+            volume: 0.85,
+            notes: repeatBar(8, (b, o, out) => {
+              const r = (b % 4 === 2) ? 65 : (b % 4 === 3 ? 64 : 62);
+              for (let s = 0; s < 16; s += 2) {
+                const p = (s % 4 === 2) ? r + 7 : r;
+                out.push({ step: o + s, dur: 1, pitch: p });
+              }
+            })
+          },
+          {
+            instId: 128, // GM Drum Kit - Chugging Steam Engine Rhythm
+            name: "Railroad Percussion",
+            octave: 0,
+            volume: 0.88,
+            notes: repeatBar(8, (b, o, out) => {
+              // Chug-a-chug-a train snare/hat cadence + heavy iron wheel kick
+              for (let s = 0; s < 16; s++) {
+                if (s % 4 === 0) out.push({ step: o + s, dur: 1, pitch: 36 }); // Kick
+                if (s % 4 === 2) out.push({ step: o + s, dur: 1, pitch: 38 }); // Snare backbeat
+                if (s % 2 === 0) out.push({ step: o + s, dur: 1, pitch: 42 }); // Closed hat
+                if (s % 4 === 3) out.push({ step: o + s, dur: 1, pitch: 46 }); // Steam hiss open hat
+              }
+              if (b === 0 || b === 4) out.push({ step: o, dur: 1, pitch: 49 });
+            })
+          }
+        ]
+      },
+      {
+        name: "2. Nothing Special",
+        bpm: 86,
+        bars: 8,
+        build: () => [
+          {
+            instId: 1, // Electric Pianr();
       const filter = audioCtx.createBiquadFilter();
       const env = audioCtx.createGain();
 
