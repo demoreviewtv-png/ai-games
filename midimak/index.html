@@ -1,0 +1,756 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GM Studio — Fast MIDI Maker</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background-color: #0f1115;
+      color: #e2e8f0;
+      margin: 0;
+      user-select: none;
+    }
+    canvas {
+      display: block;
+      cursor: crosshair;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- TOP BAR -->
+  <header class="sticky top-0 z-30 bg-[#151821] border-b border-slate-800 px-4 py-2.5">
+    <div class="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2">
+        <span class="font-bold text-white text-base">GM Studio</span>
+        <span class="text-xs px-2 py-0.5 rounded bg-blue-600/20 text-blue-400 border border-blue-500/30">Lite & Fast</span>
+      </div>
+
+      <!-- Transport -->
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="btn-play" class="px-3.5 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold">Play</button>
+        <button id="btn-stop" class="px-3 py-1.5 rounded bg-slate-700 hover:bg-slate-600 text-white text-xs font-semibold">Stop</button>
+
+        <label class="text-xs text-slate-400 flex items-center gap-1 ml-1">
+          BPM
+          <input id="input-bpm" type="number" min="40" max="240" value="120" class="w-14 bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-white text-xs text-center" />
+        </label>
+
+        <label class="text-xs text-slate-400 flex items-center gap-1">
+          Bars
+          <select id="select-bars" class="bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-white text-xs">
+            <option value="2">2</option>
+            <option value="4" selected>4</option>
+            <option value="8">8</option>
+          </select>
+        </label>
+
+        <label class="text-xs text-slate-400 flex items-center gap-1">
+          Grid
+          <select id="select-grid" class="bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-white text-xs">
+            <option value="4">1/4</option>
+            <option value="8">1/8</option>
+            <option value="16" selected>1/16</option>
+          </select>
+        </label>
+      </div>
+
+      <!-- Actions -->
+      <div class="flex items-center gap-2">
+        <button id="btn-demo" class="px-2.5 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 border border-slate-700">Demo</button>
+        <button id="btn-clear" class="px-2.5 py-1.5 rounded bg-slate-800 hover:bg-rose-900/50 text-xs text-slate-200 border border-slate-700">Clear</button>
+        <button id="btn-export" class="px-3 py-1.5 rounded bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold">Export .MID</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ADD INSTRUMENT LINE BAR -->
+  <section class="bg-[#181c26] border-b border-slate-800 px-4 py-2">
+    <div class="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-2">
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="text-xs text-slate-400 font-medium">Add Line (Max 2× per instrument):</span>
+        <select id="new-instrument" class="bg-slate-900 border border-slate-700 rounded px-2.5 py-1 text-xs text-white max-w-xs"></select>
+        <button id="btn-add" class="px-3 py-1 rounded bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold">+ Add Line</button>
+      </div>
+      <div id="status-msg" class="text-xs text-slate-400">Click grid to add/delete notes. Drag right edge of note to resize.</div>
+    </div>
+  </section>
+
+  <!-- TRACKS CONTAINER -->
+  <main id="tracks-container" class="flex-1 max-w-6xl w-full mx-auto p-4 space-y-4"></main>
+
+  <script>
+    // =========================================================================
+    // 1. DEFAULT GENERAL MIDI INSTRUMENTS (Max 2 per instrument)
+    // =========================================================================
+    const GM_INSTRUMENTS = [
+      { id: 0, program: 0, name: "Acoustic Grand Piano", wave: "triangle", decay: 0.45 },
+      { id: 1, program: 4, name: "Electric Piano", wave: "sine", decay: 0.5 },
+      { id: 2, program: 6, name: "Harpsichord", wave: "sawtooth", decay: 0.28 },
+      { id: 3, program: 11, name: "Vibraphone", wave: "sine", decay: 0.6 },
+      { id: 4, program: 12, name: "Marimba", wave: "sine", decay: 0.25 },
+      { id: 5, program: 16, name: "Drawbar Organ", wave: "sine", decay: 0.12, sustain: true },
+      { id: 6, program: 24, name: "Acoustic Guitar (Nylon)", wave: "triangle", decay: 0.4 },
+      { id: 7, program: 27, name: "Electric Guitar (Clean)", wave: "triangle", decay: 0.45 },
+      { id: 8, program: 29, name: "Overdriven Guitar", wave: "sawtooth", decay: 0.4, sustain: true },
+      { id: 9, program: 32, name: "Acoustic Bass", wave: "triangle", decay: 0.35 },
+      { id: 10, program: 33, name: "Electric Bass (Finger)", wave: "triangle", decay: 0.35 },
+      { id: 11, program: 38, name: "Synth Bass 1", wave: "sawtooth", decay: 0.3 },
+      { id: 12, program: 40, name: "Violin", wave: "sawtooth", decay: 0.25, sustain: true },
+      { id: 13, program: 48, name: "String Ensemble", wave: "sawtooth", decay: 0.3, sustain: true },
+      { id: 14, program: 56, name: "Trumpet", wave: "sawtooth", decay: 0.2, sustain: true },
+      { id: 15, program: 65, name: "Alto Sax", wave: "sawtooth", decay: 0.22, sustain: true },
+      { id: 16, program: 73, name: "Flute", wave: "sine", decay: 0.2, sustain: true },
+      { id: 17, program: 80, name: "Lead 1 (Square)", wave: "square", decay: 0.2, sustain: true },
+      { id: 18, program: 81, name: "Lead 2 (Sawtooth)", wave: "sawtooth", decay: 0.2, sustain: true },
+      { id: 19, program: 89, name: "Warm Pad", wave: "triangle", decay: 0.45, sustain: true },
+      { id: 128, program: 0, isDrum: true, name: "GM Drum Kit (Ch 10)" }
+    ];
+
+    const DRUM_ROWS = [
+      { pitch: 49, label: "Crash" },
+      { pitch: 46, label: "Open Hat" },
+      { pitch: 42, label: "Closed Hat" },
+      { pitch: 48, label: "Hi Tom" },
+      { pitch: 45, label: "Mid Tom" },
+      { pitch: 38, label: "Snare" },
+      { pitch: 36, label: "Kick" }
+    ];
+
+    // Melodic pitches C3 (48) to C5 (72) -> 25 clean rows for zero-lag editing
+    const MELODIC_PITCHES = [];
+    for (let p = 72; p >= 48; p--) MELODIC_PITCHES.push(p);
+
+    const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+    const COLORS = ["#3b82f6", "#10b981", "#f59e0b", "#a855f7", "#f43f5e", "#06b6d4"];
+    const MAX_PER_INST = 2;
+
+    function pitchName(p) {
+      return NOTE_NAMES[p % 12] + (Math.floor(p / 12) - 1);
+    }
+
+    // =========================================================================
+    // 2. ULTRA-LIGHTWEIGHT WEB AUDIO SYNTH
+    // =========================================================================
+    let audioCtx = null;
+    let noiseBuf = null;
+
+    function initAudio() {
+      if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const len = audioCtx.sampleRate * 0.5;
+        noiseBuf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+        const d = noiseBuf.getChannelData(0);
+        for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      }
+      if (audioCtx.state === "suspended") audioCtx.resume();
+    }
+
+    function playSound(inst, pitch, durSec = 0.25, vol = 0.8, startTime = null) {
+      initAudio();
+      const t = startTime ?? audioCtx.currentTime;
+      const gainVal = vol * 0.25;
+      if (gainVal <= 0.001) return;
+
+      if (inst.isDrum) {
+        if (pitch === 36) {
+          // Kick
+          const o = audioCtx.createOscillator();
+          const g = audioCtx.createGain();
+          o.frequency.setValueAtTime(135, t);
+          o.frequency.exponentialRampToValueAtTime(40, t + 0.12);
+          g.gain.setValueAtTime(gainVal * 1.8, t);
+          g.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
+          o.connect(g); g.connect(audioCtx.destination);
+          o.start(t); o.stop(t + 0.26);
+        } else if (pitch === 38) {
+          // Snare
+          const n = audioCtx.createBufferSource();
+          n.buffer = noiseBuf;
+          const g = audioCtx.createGain();
+          g.gain.setValueAtTime(gainVal * 1.3, t);
+          g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+          n.connect(g); g.connect(audioCtx.destination);
+          n.start(t); n.stop(t + 0.19);
+        } else if (pitch === 42 || pitch === 46 || pitch === 49) {
+          // Hats & Crash
+          const dec = pitch === 49 ? 0.45 : (pitch === 46 ? 0.25 : 0.06);
+          const n = audioCtx.createBufferSource();
+          n.buffer = noiseBuf;
+          const f = audioCtx.createBiquadFilter();
+          f.type = "highpass";
+          f.frequency.setValueAtTime(6000, t);
+          const g = audioCtx.createGain();
+          g.gain.setValueAtTime(gainVal * 0.9, t);
+          g.gain.exponentialRampToValueAtTime(0.001, t + dec);
+          n.connect(f); f.connect(g); g.connect(audioCtx.destination);
+          n.start(t); n.stop(t + dec + 0.01);
+        } else {
+          // Toms
+          const o = audioCtx.createOscillator();
+          const g = audioCtx.createGain();
+          const f = pitch === 48 ? 165 : 115;
+          o.frequency.setValueAtTime(f, t);
+          o.frequency.exponentialRampToValueAtTime(f * 0.6, t + 0.15);
+          g.gain.setValueAtTime(gainVal * 1.3, t);
+          g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+          o.connect(g); g.connect(audioCtx.destination);
+          o.start(t); o.stop(t + 0.19);
+        }
+        return;
+      }
+
+      // Melodic note (single oscillator + lowpass filter for super fast CPU performance)
+      const freq = 440 * Math.pow(2, (pitch - 69) / 12);
+      const osc = audioCtx.createOscillator();
+      const filter = audioCtx.createBiquadFilter();
+      const env = audioCtx.createGain();
+
+      osc.type = inst.wave || "triangle";
+      osc.frequency.setValueAtTime(freq, t);
+
+      filter.type = "lowpass";
+      filter.frequency.setValueAtTime(inst.wave === "sawtooth" || inst.wave === "square" ? 2200 : 3500, t);
+
+      const endT = t + (inst.sustain ? durSec : Math.min(durSec + 0.15, inst.decay || 0.35));
+      env.gain.setValueAtTime(0.001, t);
+      env.gain.linearRampToValueAtTime(gainVal, t + 0.01);
+      env.gain.exponentialRampToValueAtTime(0.001, endT + 0.08);
+
+      osc.connect(filter);
+      filter.connect(env);
+      env.connect(audioCtx.destination);
+
+      osc.start(t);
+      osc.stop(endT + 0.09);
+    }
+
+    // =========================================================================
+    // 3. STANDARD BINARY .MID FILE EXPORTER (SMF TYPE 1)
+    // =========================================================================
+    function exportMidiFile(tracks, bpm) {
+      const PPQ = 480;
+      const stepTicks = PPQ / 4; // 120 ticks per 16th note
+      const varLen = (v) => {
+        let buf = v & 0x7f, out = [];
+        while ((v >>= 7)) { buf <<= 8; buf |= (v & 0x7f) | 0x80; }
+        while (true) { out.push(buf & 0xff); if (buf & 0x80) buf >>= 8; else break; }
+        return out;
+      };
+      const strBytes = (s) => [...s].map(c => c.charCodeAt(0) & 0x7f);
+      const u32 = (v) => [(v >> 24) & 255, (v >> 16) & 255, (v >> 8) & 255, v & 255];
+      const u16 = (v) => [(v >> 8) & 255, v & 255];
+
+      const chunks = [];
+      // Track 0: Tempo
+      const mpqn = Math.round(60000000 / bpm);
+      const t0 = [...varLen(0), 0xff, 0x51, 0x03, (mpqn >> 16) & 255, (mpqn >> 8) & 255, mpqn & 255, ...varLen(0), 0xff, 0x2f, 0x00];
+      chunks.push([...strBytes("MTrk"), ...u32(t0.length), ...t0]);
+
+      let nextCh = 0;
+      tracks.forEach((tr) => {
+        const inst = GM_INSTRUMENTS.find(i => i.id === tr.instrumentId) || GM_INSTRUMENTS[0];
+        let ch = inst.isDrum ? 9 : nextCh++;
+        if (!inst.isDrum && nextCh === 9) nextCh++;
+
+        const evs = [];
+        const nameB = strBytes(tr.name);
+        evs.push(...varLen(0), 0xff, 0x03, nameB.length, ...nameB);
+        if (!inst.isDrum) evs.push(...varLen(0), 0xc0 | ch, inst.program & 0x7f);
+
+        const raw = [];
+        tr.notes.forEach(n => {
+          const p = inst.isDrum ? n.pitch : Math.max(0, Math.min(127, n.pitch + tr.octave * 12));
+          raw.push({ tick: n.step * stepTicks, on: true, p });
+          raw.push({ tick: (n.step + n.dur) * stepTicks, on: false, p });
+        });
+        raw.sort((a, b) => a.tick - b.tick || (a.on === b.on ? 0 : a.on ? 1 : -1));
+
+        let last = 0;
+        raw.forEach(r => {
+          const d = Math.max(0, r.tick - last);
+          last = r.tick;
+          evs.push(...varLen(d), (r.on ? 0x90 : 0x80) | ch, r.p & 0x7f, r.on ? 100 : 0);
+        });
+        evs.push(...varLen(0), 0xff, 0x2f, 0x00);
+        chunks.push([...strBytes("MTrk"), ...u32(evs.length), ...evs]);
+      });
+
+      const header = [...strBytes("MThd"), ...u32(6), ...u16(1), ...u16(chunks.length), ...u16(PPQ)];
+      const bytes = new Uint8Array(header.length + chunks.reduce((a, c) => a + c.length, 0));
+      let off = 0;
+      bytes.set(header, off); off += header.length;
+      chunks.forEach(c => { bytes.set(c, off); off += c.length; });
+
+      const blob = new Blob([bytes], { type: "audio/midi" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `song-${bpm}bpm.mid`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 500);
+    }
+
+    // =========================================================================
+    // 4. APPLICATION STATE & FAST CANVAS EDITOR
+    // =========================================================================
+    const state = {
+      bpm: 120,
+      bars: 4,
+      gridDiv: 16,
+      isPlaying: false,
+      currentStep: 0,
+      tracks: [],
+      nextId: 1
+    };
+
+    const LABEL_WIDTH = 74;
+    const ROW_HEIGHT = 18;
+
+    function setStatus(msg) {
+      document.getElementById("status-msg").textContent = msg;
+    }
+
+    function countInstrument(id) {
+      return state.tracks.filter(t => t.instrumentId === id).length;
+    }
+
+    function refreshInstrumentSelect() {
+      const sel = document.getElementById("new-instrument");
+      const prev = parseInt(sel.value, 10);
+      sel.innerHTML = "";
+      let firstAvail = null;
+
+      GM_INSTRUMENTS.forEach(inst => {
+        const c = countInstrument(inst.id);
+        const full = c >= MAX_PER_INST;
+        if (!full && firstAvail === null) firstAvail = inst.id;
+        const opt = document.createElement("option");
+        opt.value = inst.id;
+        opt.disabled = full;
+        opt.textContent = `${inst.name} (${c}/${MAX_PER_INST}${full ? " MAX" : ""})`;
+        sel.appendChild(opt);
+      });
+
+      if (!isNaN(prev) && countInstrument(prev) < MAX_PER_INST) sel.value = prev;
+      else if (firstAvail !== null) sel.value = firstAvail;
+    }
+
+    function addTrack(instId, customName = null, notes = [], octave = 0) {
+      const c = countInstrument(instId);
+      const inst = GM_INSTRUMENTS.find(i => i.id === instId);
+      if (!inst || c >= MAX_PER_INST) {
+        setStatus(`Limit reached: Max ${MAX_PER_INST} lines of ${inst ? inst.name : "instrument"}.`);
+        return;
+      }
+
+      const id = state.nextId++;
+      state.tracks.push({
+        id,
+        name: customName || (c === 1 ? `${inst.name} #2` : inst.name),
+        instrumentId: inst.id,
+        volume: 0.85,
+        octave,
+        muted: false,
+        color: COLORS[(id - 1) % COLORS.length],
+        notes: notes.map(n => ({ ...n })),
+        canvas: null
+      });
+
+      renderAll();
+    }
+
+    // Draw a single track's Piano Roll onto its HTML5 Canvas (runs in < 1ms)
+    function drawTrackCanvas(track) {
+      const canvas = track.canvas;
+      if (!canvas) return;
+      const inst = GM_INSTRUMENTS.find(i => i.id === track.instrumentId) || GM_INSTRUMENTS[0];
+      const rows = inst.isDrum ? DRUM_ROWS.length : MELODIC_PITCHES.length;
+      const totalSteps = state.bars * 16;
+
+      const width = canvas.parentElement.clientWidth || 800;
+      const height = rows * ROW_HEIGHT;
+      if (canvas.width !== width) canvas.width = width;
+      if (canvas.height !== height) canvas.height = height;
+
+      const ctx = canvas.getContext("2d");
+      const gridW = width - LABEL_WIDTH;
+      const stepW = gridW / totalSteps;
+
+      // Clear background
+      ctx.fillStyle = "#12151e";
+      ctx.fillRect(0, 0, width, height);
+
+      // Draw rows & left keys
+      ctx.font = "10px monospace";
+      ctx.textBaseline = "middle";
+
+      for (let r = 0; r < rows; r++) {
+        const y = r * ROW_HEIGHT;
+        if (inst.isDrum) {
+          ctx.fillStyle = r % 2 === 0 ? "#161a24" : "#12151e";
+          ctx.fillRect(LABEL_WIDTH, y, gridW, ROW_HEIGHT);
+          ctx.fillStyle = "#1e2433";
+          ctx.fillRect(0, y, LABEL_WIDTH - 1, ROW_HEIGHT - 1);
+          ctx.fillStyle = "#cbd5e1";
+          ctx.fillText(DRUM_ROWS[r].label, 6, y + ROW_HEIGHT / 2);
+        } else {
+          const p = MELODIC_PITCHES[r];
+          const isBlack = [1, 3, 6, 8, 10].includes(p % 12);
+          ctx.fillStyle = isBlack ? "#0e1118" : "#151923";
+          ctx.fillRect(LABEL_WIDTH, y, gridW, ROW_HEIGHT);
+
+          ctx.fillStyle = isBlack ? "#1e293b" : "#e2e8f0";
+          ctx.fillRect(0, y, LABEL_WIDTH - 1, ROW_HEIGHT - 1);
+          ctx.fillStyle = isBlack ? "#94a3b8" : "#0f172a";
+          ctx.fillText(pitchName(p), 8, y + ROW_HEIGHT / 2);
+        }
+
+        // Horizontal grid line
+        ctx.fillStyle = "#222836";
+        ctx.fillRect(LABEL_WIDTH, y + ROW_HEIGHT - 1, gridW, 1);
+      }
+
+      // Vertical beat & bar lines
+      for (let s = 0; s <= totalSteps; s++) {
+        const x = Math.round(LABEL_WIDTH + s * stepW);
+        if (s % 16 === 0) {
+          ctx.fillStyle = "#475569";
+          ctx.fillRect(x, 0, 1.5, height);
+        } else if (s % 4 === 0) {
+          ctx.fillStyle = "#2c3446";
+          ctx.fillRect(x, 0, 1, height);
+        } else {
+          ctx.fillStyle = "#1b202c";
+          ctx.fillRect(x, 0, 1, height);
+        }
+      }
+
+      // Draw Notes
+      track.notes.forEach(n => {
+        if (n.step >= totalSteps) return;
+        const r = inst.isDrum
+          ? DRUM_ROWS.findIndex(d => d.pitch === n.pitch)
+          : MELODIC_PITCHES.indexOf(n.pitch);
+        if (r === -1) return;
+
+        const dur = Math.min(n.dur, totalSteps - n.step);
+        const nx = LABEL_WIDTH + n.step * stepW + 1;
+        const ny = r * ROW_HEIGHT + 1;
+        const nw = Math.max(4, dur * stepW - 2);
+        const nh = ROW_HEIGHT - 2;
+
+        ctx.fillStyle = track.color;
+        ctx.fillRect(nx, ny, nw, nh);
+        ctx.strokeStyle = "#ffffff66";
+        ctx.strokeRect(nx, ny, nw, nh);
+      });
+
+      // Draw Playhead
+      if (state.isPlaying || state.currentStep > 0) {
+        const px = LABEL_WIDTH + (state.currentStep % totalSteps) * stepW;
+        ctx.fillStyle = "#34d399";
+        ctx.fillRect(px, 0, 2, height);
+      }
+    }
+
+    function drawAllCanvases() {
+      state.tracks.forEach(drawTrackCanvas);
+    }
+
+    function attachCanvasEvents(track, canvas) {
+      let resizingNote = null;
+
+      canvas.addEventListener("mousedown", (e) => {
+        const rect = canvas.getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        const y = e.clientY - rect.top;
+        const inst = GM_INSTRUMENTS.find(i => i.id === track.instrumentId) || GM_INSTRUMENTS[0];
+        const rows = inst.isDrum ? DRUM_ROWS.length : MELODIC_PITCHES.length;
+        const row = Math.floor(y / ROW_HEIGHT);
+        if (row < 0 || row >= rows) return;
+
+        const pitch = inst.isDrum ? DRUM_ROWS[row].pitch : MELODIC_PITCHES[row];
+
+        // Click left piano key to preview sound
+        if (x < LABEL_WIDTH) {
+          const playP = inst.isDrum ? pitch : pitch + track.octave * 12;
+          playSound(inst, playP, 0.3, track.volume);
+          return;
+        }
+
+        const totalSteps = state.bars * 16;
+        const gridW = canvas.width - LABEL_WIDTH;
+        const stepW = gridW / totalSteps;
+        const exactStep = (x - LABEL_WIDTH) / stepW;
+        const quant = 16 / state.gridDiv;
+
+        // Check if clicking an existing note
+        const hitIdx = track.notes.findIndex(
+          n => n.pitch === pitch && exactStep >= n.step && exactStep < n.step + n.dur
+        );
+
+        if (hitIdx !== -1) {
+          const hit = track.notes[hitIdx];
+          const noteRightPx = LABEL_WIDTH + (hit.step + hit.dur) * stepW;
+          // If near right edge (within 7px), start resizing
+          if (noteRightPx - x <= 7) {
+            resizingNote = hit;
+            return;
+          }
+          // Otherwise delete note
+          track.notes.splice(hitIdx, 1);
+          drawTrackCanvas(track);
+          return;
+        }
+
+        // Add new note snapped to grid
+        const snapped = Math.floor(Math.floor(exactStep) / quant) * quant;
+        const dur = inst.isDrum ? 1 : Math.min(quant, totalSteps - snapped);
+        track.notes.push({ step: snapped, dur, pitch });
+        const playP = inst.isDrum ? pitch : pitch + track.octave * 12;
+        playSound(inst, playP, 0.25, track.volume);
+        drawTrackCanvas(track);
+      });
+
+      window.addEventListener("mousemove", (e) => {
+        if (!resizingNote) return;
+        const rect = canvas.getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        const totalSteps = state.bars * 16;
+        const stepW = (canvas.width - LABEL_WIDTH) / totalSteps;
+        const quant = 16 / state.gridDiv;
+        const targetEnd = Math.round((x - LABEL_WIDTH) / stepW / quant) * quant;
+        resizingNote.dur = Math.max(quant, Math.min(totalSteps - resizingNote.step, targetEnd - resizingNote.step));
+        drawTrackCanvas(track);
+      });
+
+      window.addEventListener("mouseup", () => {
+        resizingNote = null;
+      });
+    }
+
+    function renderAll() {
+      refreshInstrumentSelect();
+      const container = document.getElementById("tracks-container");
+      container.innerHTML = "";
+
+      if (state.tracks.length === 0) {
+        container.innerHTML = `<div class="text-center py-12 text-slate-500 text-sm">No lines yet. Select a GM instrument above and click <b>+ Add Line</b>.</div>`;
+        return;
+      }
+
+      state.tracks.forEach((track) => {
+        const inst = GM_INSTRUMENTS.find(i => i.id === track.instrumentId) || GM_INSTRUMENTS[0];
+        const card = document.createElement("div");
+        card.className = "rounded-lg bg-[#161922] border border-slate-800 overflow-hidden";
+        card.style.borderLeft = `4px solid ${track.color}`;
+
+        // Compact Line Controls Header
+        const header = document.createElement("div");
+        header.className = "bg-[#1b1f2b] px-3 py-2 flex flex-wrap items-center justify-between gap-2 border-b border-slate-800";
+
+        // Left: Name + Instrument Switcher (max 2 enforced)
+        const left = document.createElement("div");
+        left.className = "flex flex-wrap items-center gap-2";
+
+        const nameInp = document.createElement("input");
+        nameInp.value = track.name;
+        nameInp.className = "bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs font-semibold text-white w-36";
+        nameInp.onchange = () => { track.name = nameInp.value || inst.name; };
+
+        const instSel = document.createElement("select");
+        instSel.className = "bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-slate-200";
+        GM_INSTRUMENTS.forEach(optInst => {
+          const c = countInstrument(optInst.id);
+          const isCur = optInst.id === track.instrumentId;
+          const opt = document.createElement("option");
+          opt.value = optInst.id;
+          opt.selected = isCur;
+          opt.disabled = !isCur && c >= MAX_PER_INST;
+          opt.textContent = `${optInst.name} (${c}/${MAX_PER_INST})`;
+          instSel.appendChild(opt);
+        });
+        instSel.onchange = () => {
+          const newId = parseInt(instSel.value, 10);
+          if (!isNaN(newId) && countInstrument(newId) < MAX_PER_INST) {
+            const oldDrum = inst.isDrum;
+            const newInst = GM_INSTRUMENTS.find(i => i.id === newId);
+            track.instrumentId = newId;
+            if (Boolean(oldDrum) !== Boolean(newInst.isDrum)) track.notes = [];
+            renderAll();
+          }
+        };
+
+        left.append(nameInp, instSel);
+
+        // Right: Octave, Mute, Clear, Delete
+        const right = document.createElement("div");
+        right.className = "flex items-center gap-2";
+
+        if (!inst.isDrum) {
+          const octSel = document.createElement("select");
+          octSel.className = "bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-xs text-white";
+          [-1, 0, 1].forEach(o => {
+            const opt = document.createElement("option");
+            opt.value = o;
+            opt.selected = track.octave === o;
+            opt.textContent = `Oct ${o > 0 ? "+" + o : o}`;
+            octSel.appendChild(opt);
+          });
+          octSel.onchange = () => { track.octave = parseInt(octSel.value, 10); };
+          right.appendChild(octSel);
+        }
+
+        const btnMute = document.createElement("button");
+        btnMute.textContent = track.muted ? "Muted" : "Mute";
+        btnMute.className = `px-2 py-1 rounded text-xs font-semibold ${track.muted ? "bg-rose-600 text-white" : "bg-slate-800 text-slate-300"}`;
+        btnMute.onclick = () => { track.muted = !track.muted; renderAll(); };
+
+        const btnClear = document.createElement("button");
+        btnClear.textContent = "Clear";
+        btnClear.className = "px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-300";
+        btnClear.onclick = () => { track.notes = []; drawTrackCanvas(track); };
+
+        const btnDel = document.createElement("button");
+        btnDel.textContent = "✕";
+        btnDel.className = "px-2 py-1 rounded bg-slate-800 hover:bg-rose-900 text-xs text-slate-300";
+        btnDel.onclick = () => {
+          state.tracks = state.tracks.filter(t => t.id !== track.id);
+          renderAll();
+        };
+
+        right.append(btnMute, btnClear, btnDel);
+        header.append(left, right);
+
+        // Single Lightweight Canvas Editor per Line
+        const canvasWrap = document.createElement("div");
+        canvasWrap.className = "w-full overflow-hidden";
+        const canvas = document.createElement("canvas");
+        track.canvas = canvas;
+        canvasWrap.appendChild(canvas);
+
+        card.append(header, canvasWrap);
+        container.appendChild(card);
+
+        attachCanvasEvents(track, canvas);
+        drawTrackCanvas(track);
+      });
+    }
+
+    // =========================================================================
+    // 5. SEQUENCER PLAYBACK LOOP (RAF + Lightweight Timer)
+    // =========================================================================
+    let timerId = null;
+    let nextTime = 0;
+
+    function tickScheduler() {
+      const totalSteps = state.bars * 16;
+      const stepSec = (60 / state.bpm) / 4;
+
+      while (nextTime < audioCtx.currentTime + 0.1) {
+        const step = state.currentStep % totalSteps;
+
+        state.tracks.forEach(tr => {
+          if (tr.muted) return;
+          const inst = GM_INSTRUMENTS.find(i => i.id === tr.instrumentId) || GM_INSTRUMENTS[0];
+          tr.notes.forEach(n => {
+            if (n.step === step) {
+              const p = inst.isDrum ? n.pitch : n.pitch + tr.octave * 12;
+              playSound(inst, p, n.dur * stepSec, tr.volume, nextTime);
+            }
+          });
+        });
+
+        state.currentStep = (step + 1) % totalSteps;
+        nextTime += stepSec;
+      }
+      drawAllCanvases();
+    }
+
+    function startPlay() {
+      if (state.isPlaying || state.tracks.length === 0) return;
+      initAudio();
+      state.isPlaying = true;
+      nextTime = audioCtx.currentTime + 0.02;
+      document.getElementById("btn-play").textContent = "Pause";
+      timerId = setInterval(tickScheduler, 30);
+    }
+
+    function stopPlay(reset = true) {
+      state.isPlaying = false;
+      clearInterval(timerId);
+      timerId = null;
+      document.getElementById("btn-play").textContent = "Play";
+      if (reset) state.currentStep = 0;
+      drawAllCanvases();
+    }
+
+    // =========================================================================
+    // 6. DEMO & BUTTON WIRING
+    // =========================================================================
+    function loadDemo() {
+      stopPlay(true);
+      state.tracks = [];
+      state.nextId = 1;
+      state.bpm = 120;
+      state.bars = 4;
+      document.getElementById("input-bpm").value = 120;
+      document.getElementById("select-bars").value = "4";
+
+      // 2x Acoustic Grand Piano lines + Bass + Drums
+      addTrack(0, "Piano Melody (1/2)", [
+        { step: 0, dur: 4, pitch: 64 }, { step: 4, dur: 4, pitch: 67 },
+        { step: 8, dur: 4, pitch: 69 }, { step: 12, dur: 4, pitch: 67 },
+        { step: 16, dur: 4, pitch: 65 }, { step: 20, dur: 4, pitch: 64 },
+        { step: 24, dur: 8, pitch: 62 },
+        { step: 32, dur: 4, pitch: 64 }, { step: 36, dur: 4, pitch: 67 },
+        { step: 40, dur: 4, pitch: 72 }, { step: 44, dur: 4, pitch: 71 },
+        { step: 48, dur: 4, pitch: 69 }, { step: 52, dur: 4, pitch: 67 },
+        { step: 56, dur: 8, pitch: 60 }
+      ], 0);
+
+      addTrack(0, "Piano Chords (2/2)", [
+        { step: 0, dur: 8, pitch: 48 }, { step: 0, dur: 8, pitch: 52 },
+        { step: 16, dur: 8, pitch: 53 }, { step: 16, dur: 8, pitch: 57 },
+        { step: 32, dur: 8, pitch: 48 }, { step: 32, dur: 8, pitch: 52 },
+        { step: 48, dur: 8, pitch: 55 }, { step: 48, dur: 8, pitch: 59 }
+      ], 0);
+
+      addTrack(10, "Finger Bass", [
+        { step: 0, dur: 4, pitch: 48 }, { step: 8, dur: 4, pitch: 55 },
+        { step: 16, dur: 4, pitch: 53 }, { step: 24, dur: 4, pitch: 50 },
+        { step: 32, dur: 4, pitch: 48 }, { step: 40, dur: 4, pitch: 52 },
+        { step: 48, dur: 4, pitch: 55 }, { step: 56, dur: 8, pitch: 48 }
+      ], -1);
+
+      const drums = [];
+      for (let b = 0; b < 4; b++) {
+        const o = b * 16;
+        drums.push({ step: o + 0, dur: 1, pitch: 36 }, { step: o + 8, dur: 1, pitch: 36 });
+        drums.push({ step: o + 4, dur: 1, pitch: 38 }, { step: o + 12, dur: 1, pitch: 38 });
+        for (let h = 0; h < 16; h += 2) drums.push({ step: o + h, dur: 1, pitch: 42 });
+      }
+      addTrack(128, "GM Drum Kit", drums, 0);
+    }
+
+    document.getElementById("btn-play").onclick = () => state.isPlaying ? stopPlay(false) : startPlay();
+    document.getElementById("btn-stop").onclick = () => stopPlay(true);
+    document.getElementById("input-bpm").onchange = (e) => { state.bpm = Math.max(40, Math.min(240, +e.target.value || 120)); };
+    document.getElementById("select-bars").onchange = (e) => { state.bars = +e.target.value; drawAllCanvases(); };
+    document.getElementById("select-grid").onchange = (e) => { state.gridDiv = +e.target.value; };
+    document.getElementById("btn-add").onclick = () => addTrack(+document.getElementById("new-instrument").value);
+    document.getElementById("btn-demo").onclick = loadDemo;
+    document.getElementById("btn-clear").onclick = () => { stopPlay(true); state.tracks = []; renderAll(); };
+    document.getElementById("btn-export").onclick = () => {
+      if (state.tracks.length) exportMidiFile(state.tracks, state.bpm);
+    };
+    window.addEventListener("resize", drawAllCanvases);
+
+    loadDemo();
+  </script>
+</body>
+</html>
